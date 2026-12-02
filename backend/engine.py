@@ -2064,6 +2064,7 @@ class Engine:
         teacache_sigma_floor: float = 0.0,
         forecast_ratio: float = 0.0,
         forecast_sigma: float = 0.75,
+        deepcache_interval: int = 1,
         progress_callback: Callable[[int, int], None] | None = None,
         preview_callback: Callable[[Image.Image], None] | None = None,
     ) -> Tuple[Image.Image, str]:
@@ -2133,6 +2134,7 @@ class Engine:
                     teacache_rule=teacache_rule,
                     teacache_uncond_scale=teacache_uncond_scale,
                     teacache_sigma_floor=teacache_sigma_floor,
+                    deepcache_interval=deepcache_interval,
                     progress_callback=sub_cb, preview_callback=preview_cb,
                     return_info=True,
                     **forecast,
@@ -2179,6 +2181,7 @@ class Engine:
         teacache_sigma_floor: float = 0.0,
         forecast_ratio: float = 0.0,
         forecast_sigma: float = 0.75,
+        deepcache_interval: int = 1,
         progress_callback: Callable[[int, int], None] | None = None,
         preview_callback: Callable[[Image.Image], None] | None = None,
     ) -> Tuple[Image.Image, str]:
@@ -2258,6 +2261,7 @@ class Engine:
                     teacache_rule=teacache_rule,
                     teacache_uncond_scale=teacache_uncond_scale,
                     teacache_sigma_floor=teacache_sigma_floor,
+                    deepcache_interval=deepcache_interval,
                     progress_callback=sub_cb, preview_callback=preview_cb,
                     return_info=True,
                     **forecast,

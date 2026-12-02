@@ -552,7 +552,7 @@
           <div class="slider" x-show="modelType==='SD/SDXL'">
             <label class="chip toggle" :class="{on: form.deepcacheOn}">
               <input type="checkbox" x-model="form.deepcacheOn"> DeepCache</label>
-            <span class="help-tip" title="Reuses the UNet's deep features on some steps. Every step still runs the model, but cached steps only run its shallow (detail) layers. SD/SDXL only.&#10;&#10;It can be combined with EWMA forecasting, since they save time in different ways. With both on, a cached feature can span a forecast step and be a little staler than with DeepCache alone.">(?)</span>
+            <span class="help-tip" title="Reuses the UNet's deep features on some steps. Every step still runs the model, but cached steps only run its shallow (detail) layers. SD/SDXL only.&#10;&#10;It can be combined with EWMA forecasting, since they save time in different ways. With both on, a cached feature can span a forecast step and be a little staler than with DeepCache alone.&#10;&#10;It also speeds up the detailer and upscaler passes.">(?)</span>
             <div x-show="form.deepcacheOn">
               <div class="slider-head"><span>DeepCache interval</span>
                 <input type="number" x-model.number="form.deepcache" min="2" max="5" step="1"></div>

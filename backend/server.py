@@ -425,6 +425,7 @@ class DetailPayload(ForecastFields):
     teacache_forecast: str = "hermite"
     teacache_rule: Literal["drift", "easy"] = "drift"
     teacache_sigma_floor: float = Field(0.0, ge=0.0, le=1.0)
+    deepcache: int = Field(1, ge=1, le=64)                # reuse interval (1 = off; SD/SDXL UNet only)
     preview: bool = True
     blur_check: bool = False             # see GeneratePayload.blur_check
 
@@ -449,6 +450,7 @@ class UpscalePayload(ForecastFields):
     teacache_forecast: str = "hermite"
     teacache_rule: Literal["drift", "easy"] = "drift"
     teacache_sigma_floor: float = Field(0.0, ge=0.0, le=1.0)
+    deepcache: int = Field(1, ge=1, le=64)                # reuse interval (1 = off; SD/SDXL UNet only)
     preview: bool = True
     blur_check: bool = False             # see GeneratePayload.blur_check
 
@@ -878,6 +880,7 @@ def _run_generation(p: GeneratePayload, on_progress: Callable[[int, int], None],
                 teacache_forecast=p.teacache_forecast,
                 teacache_rule=p.teacache_rule,
                 teacache_sigma_floor=float(p.teacache_sigma_floor),
+                deepcache_interval=int(p.deepcache),
                 progress_callback=on_progress,
                 preview_callback=on_preview if p.preview else None,
                 **_settings_knobs(p.sampler, p.scheduler, p.upscale_teacache),
@@ -919,6 +922,7 @@ def _run_generation(p: GeneratePayload, on_progress: Callable[[int, int], None],
                     teacache_forecast=p.teacache_forecast,
                     teacache_rule=p.teacache_rule,
                     teacache_sigma_floor=float(p.teacache_sigma_floor),
+                    deepcache_interval=int(p.deepcache),
                     progress_callback=on_progress,
                     preview_callback=on_preview if p.preview else None,
                     **_settings_knobs(p.sampler, p.scheduler, detail_tc),
@@ -1976,6 +1980,8 @@ async def api_generate(p: GeneratePayload):
 async def api_upscale(p: UpscalePayload):
     if ENGINE.loaded_family in ("krea2", "z_image"):
         p.teacache = 0.0
+    if ENGINE.loaded_family not in ("sd15", "sdxl"):
+        p.deepcache = 1
     err = _teacache_cuda_graphs_conflict(p.teacache)
     if err:
         raise HTTPException(status_code=400, detail=err)
@@ -1999,6 +2005,7 @@ async def api_upscale(p: UpscalePayload):
             teacache_forecast=p.teacache_forecast,
             teacache_rule=p.teacache_rule,
             teacache_sigma_floor=float(p.teacache_sigma_floor),
+            deepcache_interval=int(p.deepcache),
             progress_callback=on_progress,
             preview_callback=on_preview if p.preview else None,
             **knobs, **_forecast_kwargs(p),
@@ -2013,7 +2020,8 @@ async def api_upscale(p: UpscalePayload):
         gen_kwargs = dict(
             prompt=p.prompt, negative_prompt=p.neg,
             steps=int(p.steps), cfg_scale=float(p.cfg),
-            sampler=p.sampler, scheduler=p.scheduler, **knobs, **_forecast_kwargs(p),
+            sampler=p.sampler, scheduler=p.scheduler,
+            deepcache_interval=int(p.deepcache), **knobs, **_forecast_kwargs(p),
         )
         # ENGINE.last_seed still holds whatever ran before; use the tile passes' seed.
         seed = ENGINE.last_upscale_seed
@@ -2037,6 +2045,8 @@ async def api_upscale(p: UpscalePayload):
 async def api_detail(p: DetailPayload):
     if ENGINE.loaded_family in ("krea2", "z_image"):
         p.teacache = 0.0
+    if ENGINE.loaded_family not in ("sd15", "sdxl"):
+        p.deepcache = 1
     err = _teacache_cuda_graphs_conflict(p.teacache)
     if err:
         raise HTTPException(status_code=400, detail=err)
@@ -2076,6 +2086,7 @@ async def api_detail(p: DetailPayload):
                     teacache_forecast=p.teacache_forecast,
                     teacache_rule=p.teacache_rule,
                     teacache_sigma_floor=float(p.teacache_sigma_floor),
+                    deepcache_interval=int(p.deepcache),
                     progress_callback=on_progress,
                     preview_callback=on_preview if p.preview else None,
                     **knobs, **_forecast_kwargs(p),
@@ -2099,7 +2110,8 @@ async def api_detail(p: DetailPayload):
         gen_kwargs = dict(
             prompt=p.prompt, negative_prompt=p.neg,
             steps=int(p.steps), cfg_scale=float(p.cfg),
-            sampler=p.sampler, scheduler=p.scheduler, **knobs, **_forecast_kwargs(p),
+            sampler=p.sampler, scheduler=p.scheduler,
+            deepcache_interval=int(p.deepcache), **knobs, **_forecast_kwargs(p),
         )
         out = _save_output(image, gen_kwargs, detailer=detailer_meta, seed=seed,
                            blur_check=p.blur_check)

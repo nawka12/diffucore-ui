@@ -62,6 +62,8 @@ family from the file, so there is no mode to switch.
   trade-off.
 - TeaCache (Anima) and a CFG guidance interval (Anima, SD/SDXL) skip work on
   steps that barely change the image.
+- DeepCache (SD/SDXL) reuses deep UNet features between steps, in the main
+  generation and in the detailer and upscaler passes.
 - Offload mode is picked from your VRAM at startup. The `stream` mode moves the
   model on and off the GPU block by block, aiming to fit SDXL or Anima on a
   ~4 GB card, and VAE decode tiles itself when a full decode won't fit.
