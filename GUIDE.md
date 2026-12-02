@@ -53,15 +53,26 @@ network/share flags, architecture, and status.
   full-res model's, measured on AnimaFranken v1.3 (9-26% lower error, largest at
   the top of the band). Only acts while half-res steps run (the chip, or
   `secant_onset` / `cogent3_pump_onset`). Off by default; old seeds change when on.
-- **Forecast late steps (Anima).** Opt-in Generate setting, ported from galpt's
-  infinity-diffusion (EWMA forecast). On "share of steps" of the steps below σ
+- **EWMA forecasting.** Opt-in Generate setting for every model family (SD 1.5,
+  SDXL, Anima, FLUX, Krea 2, MOSS-Image, Z-Image) in txt2img, img2img and inpaint,
+  ported from galpt's infinity-diffusion. The same two settings also apply to the
+  detailer and to the upscaler's tile passes. On "share of steps" of the steps below
   "below σ" (defaults 0.15 and 0.75), spread evenly, the model is not called at all
-  (cond, uncond and SLG passes): the sampler gets an exponentially weighted average
+  (cond, uncond and SLG passes). The sampler gets an exponentially weighted average
   (0.8 new, 0.2 old) of the x0 estimates from earlier steps instead. The first and
-  last step always run. The share is capped by how many steps fall below σ (on
-  pump_taper@32, 8 of 32): above 0.15 there, forecast steps run back to back (all 8
-  from 0.25 up) and fine detail (irises, hair strands) smears. Changes the image for a given seed.
-  Works with TeaCache, half-res, SLG and CUDA Graphs.
+  last step always run. A higher share is faster but softens fine detail, and it
+  changes the image for a given seed. Works with TeaCache, DeepCache, half-res,
+  SLG and CUDA Graphs.
+  - "below σ" is a flow-equivalent noise level, so one value means the same point
+    of the run on every family. SD 1.5 and SDXL use a σ that goes well above 1,
+    so the engine compares σ/(1+σ) with it. Their cutoff is σ = s/(1-s), so the
+    default 0.75 is σ 3.0.
+  - Shifted flow schedules keep most of their steps above 0.75. FLUX.2 klein
+    forecasts none of its 4 default steps and 1 of 12 at 12 steps, so raise
+    "below σ" there to see a speedup.
+  - Anima: the share is capped by how many steps fall below σ (on pump_taper@32,
+    8 of 32). Above 0.15 there, forecast steps run back to back (all 8 from 0.25
+    up) and fine detail (irises, hair strands) smears.
 - **Frequency guidance (Anima)** splits the CFG push into coarse shapes and fine detail (Sadat et al. 2025, FDG). Below σ 0.90 the coarse part gets "coarse CFG ×" times your CFG scale while fine detail keeps the full scale; above σ 0.90, where the layout is decided, guidance is unchanged. At CFG 7 the paper's SD3 setting is about 0.45 (3 coarse / 7 fine), aimed at less over-saturation and more detail. No extra model calls.
 - **fp16 accumulation**: opt-in per-load perf flag. fp16-accumulated matmuls
   run at 2× the tensor-core rate on consumer GPUs (measured ~1.17× end-to-end
@@ -627,7 +638,7 @@ bugs, just how the model responds):
   at full res. Needs at least 3 non-count tags in the prompt (`1girl`, `solo`
   don't count), else it is plain `cogent3`. Costs about 1.5x a plain run; the
   Metadata and info line say which particle won. Not with
-  "Forecast late steps"; img2img and inpaint run plain `cogent3`.
+  "EWMA forecasting"; img2img and inpaint run plain `cogent3`.
 
 - **`secant_anneal_reward` (Anima only)** is `secant_anneal` with the same
   best-of-6 layout pick as `cogent3_reward` (same scoring and limits; without

@@ -441,3 +441,49 @@ def test_detail_payload_bounds():
     with pytest.raises(ValidationError):
         server.DetailPayload(steps=0)
     assert server.DetailPayload(models=[{"model": "face.pt"}]).confidence == 0.3
+
+
+# ── EWMA forecast reaches the post passes ───────────────────────────
+
+_FORECAST = dict(forecast_ratio=0.3, forecast_sigma=0.6)
+
+
+def _forecast_of(kwargs):
+    return kwargs.get("forecast_ratio"), kwargs.get("forecast_sigma")
+
+
+@pytest.mark.parametrize("family", ["sdxl", "anima"])
+def test_post_passes_get_the_forecast_when_on(stub, family):
+    stub.loaded_family = family
+    _run(prompt="a cat", seed=7, **_POST_PASSES)
+    assert _forecast_of(stub.upscale_kwargs) == (None, None)
+    assert _forecast_of(stub.detail_kwargs) == (None, None)
+    _run(prompt="a cat", seed=7, **_POST_PASSES, **_FORECAST)
+    assert _forecast_of(stub.upscale_kwargs) == (0.3, 0.6)
+    assert _forecast_of(stub.detail_kwargs) == (0.3, 0.6)
+
+
+def test_changing_the_forecast_re_samples_the_base(stub):
+    """The forecast changes the base too, so the post passes run on a new base."""
+    _run(prompt="a cat", seed=7)
+    _run(prompt="a cat", seed=7, **_FORECAST)
+    assert stub.gen_calls == 2
+
+
+@pytest.mark.parametrize("form", [dict(), _FORECAST])
+def test_standalone_passes_use_the_forecast(stub, monkeypatch, form):
+    queued = []
+    monkeypatch.setattr(server, "_enqueue", queued.append)
+    monkeypatch.setattr(server, "detector_path", lambda name: name)
+    monkeypatch.setattr(server, "_decode_image", lambda data: Image.new("RGB", (64, 64)))
+    stub.last_upscale_seed = 1
+    stub.cuda_graphs_enabled = False
+    with TestClient(server.app) as c:
+        assert c.post("/api/upscale", json={"input_image": "x", **form}).status_code == 200
+        assert c.post("/api/detail", json={"input_image": "x", "models": [{"model": "face.pt"}],
+                                           **form}).status_code == 200
+    for job in queued:
+        job.run(job)
+    want = (form.get("forecast_ratio"), form.get("forecast_sigma"))
+    assert _forecast_of(stub.upscale_kwargs) == want
+    assert _forecast_of(stub.detail_kwargs) == want

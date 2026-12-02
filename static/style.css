@@ -270,6 +270,7 @@ body {
   margin-bottom: 4px;
 }
 .sub { font-size: 11px; color: var(--txt-3); margin: 4px 0 0; }
+.help-tip { margin-left: 6px; font-size: 11px; color: var(--txt-3); cursor: help; }
 .oss-panel {
   margin: -4px 0 12px;
   padding: 10px 12px;

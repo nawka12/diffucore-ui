@@ -285,6 +285,25 @@ def test_xyz_cells_use_the_forms_slg(monkeypatch):
     assert [(kw["slg_layers"], kw["slg_scale"]) for kw in fake.calls] == [([14], 1.5)] * 2
 
 
+@pytest.mark.parametrize("family", ["anima", "moss_image", "sdxl", "flux", "krea2", "z_image"])
+def test_xyz_cells_use_the_forms_forecast(monkeypatch, family):
+    """Every family's cells run the form's EWMA forecast while it is on, and send nothing while off."""
+    fake = _FakeEngine()
+    fake.loaded_family = family
+    monkeypatch.setattr(server, "ENGINE", fake)
+    monkeypatch.setattr(xyz_grid, "ENGINE", fake)
+    monkeypatch.setattr(server, "_save_output",
+                        lambda image, kwargs, **kw: server.OUTPUTS_DIR / "fake.png")
+    for form in (dict(), dict(forecast_ratio=0.3, forecast_sigma=0.6)):
+        fake.calls.clear()
+        server._run_xyz(server.XYZPayload(
+            prompt="a cat", steps=1, width=64, height=64, seed=1, preview=False,
+            uncond_skip_layers=[22], x_type="Seed", x_vals="1, 2", **form,
+        ), on_progress=lambda *a: None)
+        assert [(kw.get("forecast_ratio"), kw.get("forecast_sigma")) for kw in fake.calls] == \
+            [(form.get("forecast_ratio"), form.get("forecast_sigma"))] * 2
+
+
 @pytest.mark.parametrize("family, form, axis, error", [
     ("sdxl", dict(slg_layers=[14]), ("SLG Scale", "0, 1.5"), "Anima or MOSS-Image"),
     ("sdxl", dict(slg_scale=1.5), ("SLG Blocks", "10, 14"), "Anima or MOSS-Image"),

@@ -1759,7 +1759,7 @@ class Engine:
             kwargs["lowres_calibrated"] = True
         if self._loaded.family == MODEL_FAMILY_ANIMA and fdg_low < 1.0:
             kwargs["fdg_low"] = fdg_low
-        if self._loaded.family == MODEL_FAMILY_ANIMA and forecast_ratio > 0:
+        if forecast_ratio > 0:
             kwargs.update(forecast_ratio=forecast_ratio, forecast_sigma=forecast_sigma)
         self._last_reward = ""
         reward_fn = (reward_fn_for(prompt) if self._loaded.family == MODEL_FAMILY_ANIMA
@@ -1910,7 +1910,7 @@ class Engine:
             gen_kwargs["lowres_calibrated"] = True
         if self._loaded.family == MODEL_FAMILY_ANIMA and fdg_low < 1.0:
             gen_kwargs["fdg_low"] = fdg_low
-        if self._loaded.family == MODEL_FAMILY_ANIMA and forecast_ratio > 0:
+        if forecast_ratio > 0:
             gen_kwargs.update(forecast_ratio=forecast_ratio, forecast_sigma=forecast_sigma)
         try:
             image, pipeline_info = gen(**gen_kwargs)
@@ -2016,7 +2016,7 @@ class Engine:
             gen_kwargs["lowres_calibrated"] = True
         if self._loaded.family == MODEL_FAMILY_ANIMA and fdg_low < 1.0:
             gen_kwargs["fdg_low"] = fdg_low
-        if self._loaded.family == MODEL_FAMILY_ANIMA and forecast_ratio > 0:
+        if forecast_ratio > 0:
             gen_kwargs.update(forecast_ratio=forecast_ratio, forecast_sigma=forecast_sigma)
         try:
             image, pipeline_info = gen(**gen_kwargs)
@@ -2062,6 +2062,8 @@ class Engine:
         teacache_rule: str = "drift",
         teacache_uncond_scale: float = 1.0,
         teacache_sigma_floor: float = 0.0,
+        forecast_ratio: float = 0.0,
+        forecast_sigma: float = 0.75,
         progress_callback: Callable[[int, int], None] | None = None,
         preview_callback: Callable[[Image.Image], None] | None = None,
     ) -> Tuple[Image.Image, str]:
@@ -2097,6 +2099,8 @@ class Engine:
         gen = Inpaint(self._loaded.model)
         # thresh 0 = off (Anima-only at the pipeline level).
         tc_coeffs = self._load_teacache_coeffs() if teacache_use_coeffs else None
+        forecast = ({"forecast_ratio": forecast_ratio, "forecast_sigma": forecast_sigma}
+                    if forecast_ratio > 0 else {})
         # Previews show the region crop being refined.
         preview_cb = self._make_preview_cb(preview_callback) if preview_callback else None
         try:
@@ -2131,6 +2135,7 @@ class Engine:
                     teacache_sigma_floor=teacache_sigma_floor,
                     progress_callback=sub_cb, preview_callback=preview_cb,
                     return_info=True,
+                    **forecast,
                 )
                 out = out.resize(crop.size, Image.LANCZOS)
                 alpha = crop_mask.filter(ImageFilter.GaussianBlur(blur)) if blur else crop_mask
@@ -2172,6 +2177,8 @@ class Engine:
         teacache_rule: str = "drift",
         teacache_uncond_scale: float = 1.0,
         teacache_sigma_floor: float = 0.0,
+        forecast_ratio: float = 0.0,
+        forecast_sigma: float = 0.75,
         progress_callback: Callable[[int, int], None] | None = None,
         preview_callback: Callable[[Image.Image], None] | None = None,
     ) -> Tuple[Image.Image, str]:
@@ -2220,6 +2227,8 @@ class Engine:
 
         gen = ImageToImage(self._loaded.model)
         tc_coeffs = self._load_teacache_coeffs() if teacache_use_coeffs else None
+        forecast = ({"forecast_ratio": forecast_ratio, "forecast_sigma": forecast_sigma}
+                    if forecast_ratio > 0 else {})
         preview_cb = self._make_preview_cb(preview_callback) if preview_callback else None
 
         try:
@@ -2251,6 +2260,7 @@ class Engine:
                     teacache_sigma_floor=teacache_sigma_floor,
                     progress_callback=sub_cb, preview_callback=preview_cb,
                     return_info=True,
+                    **forecast,
                 )
                 if snapped:
                     out = out.resize((tw, th), Image.LANCZOS)

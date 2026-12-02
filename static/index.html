@@ -481,19 +481,6 @@
               <input type="checkbox" x-model="form.lowresCal"> Calibrated half-res</label>
           </div>
           <div class="slider" x-show="modelType==='Anima'">
-            <label class="chip toggle" :class="{on: form.forecastOn}"
-                   title="Skips the model on some late steps and reuses an average of earlier estimates. Faster; changes the image for a given seed.">
-              <input type="checkbox" x-model="form.forecastOn"> Forecast late steps</label>
-            <div x-show="form.forecastOn">
-              <div class="slider-head"><span>share of steps</span>
-                <input type="number" x-model.number="form.forecastRatio" min="0.1" max="0.6" step="0.05"></div>
-              <input type="range" x-model.number="form.forecastRatio" min="0.1" max="0.6" step="0.05">
-              <div class="slider-head"><span>below σ</span>
-                <input type="number" x-model.number="form.forecastSigma" min="0.3" max="0.95" step="0.05"></div>
-              <input type="range" x-model.number="form.forecastSigma" min="0.3" max="0.95" step="0.05">
-            </div>
-          </div>
-          <div class="slider" x-show="modelType==='Anima'">
             <label class="chip toggle" :class="{on: form.fdgOn}"
                    title="Weaker coarse guidance below σ 0.90, full guidance for fine detail. Same speed.">
               <input type="checkbox" x-model="form.fdgOn"> Frequency guidance</label>
@@ -564,7 +551,8 @@
           </div>
           <div class="slider" x-show="modelType==='SD/SDXL'">
             <label class="chip toggle" :class="{on: form.deepcacheOn}">
-              <input type="checkbox" x-model="form.deepcacheOn"> DeepCache (faster sampling)</label>
+              <input type="checkbox" x-model="form.deepcacheOn"> DeepCache</label>
+            <span class="help-tip" title="Reuses the UNet's deep features on some steps. Every step still runs the model, but cached steps only run its shallow (detail) layers. SD/SDXL only.&#10;&#10;It can be combined with EWMA forecasting, since they save time in different ways. With both on, a cached feature can span a forecast step and be a little staler than with DeepCache alone.">(?)</span>
             <div x-show="form.deepcacheOn">
               <div class="slider-head"><span>DeepCache interval</span>
                 <input type="number" x-model.number="form.deepcache" min="2" max="5" step="1"></div>
@@ -576,6 +564,19 @@
                   higher is faster but loses fidelity. N=2 is a near-lossless ~1.5–1.8× speedup;
                   3 and up trade more quality for speed.</p>
               </details>
+            </div>
+          </div>
+          <div class="slider">
+            <label class="chip toggle" :class="{on: form.forecastOn}">
+              <input type="checkbox" x-model="form.forecastOn"> EWMA forecasting</label>
+            <span class="help-tip" title="Skips the whole model on a share of the low-noise steps, which begin partway through the run, and uses an exponentially weighted moving average of the model's earlier outputs in their place. The first and last step always run. A higher share is faster but softens fine detail, and it changes the image for a given seed. It also speeds up the detailer and upscaler passes.&#10;&#10;It works with DeepCache, TeaCache, half-res and SLG. The Anima reward samplers (cogent3_reward and the other _reward samplers) can't be used with it. Shifted flow schedules such as FLUX.2 keep most steps above &quot;below σ&quot;, so raise it there to see a speedup.">(?)</span>
+            <div x-show="form.forecastOn">
+              <div class="slider-head"><span>share of steps</span>
+                <input type="number" x-model.number="form.forecastRatio" min="0.1" max="0.6" step="0.05"></div>
+              <input type="range" x-model.number="form.forecastRatio" min="0.1" max="0.6" step="0.05">
+              <div class="slider-head"><span>below σ</span>
+                <input type="number" x-model.number="form.forecastSigma" min="0.3" max="0.95" step="0.05"></div>
+              <input type="range" x-model.number="form.forecastSigma" min="0.3" max="0.95" step="0.05">
             </div>
           </div>
         </fieldset>

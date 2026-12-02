@@ -308,7 +308,14 @@ class DetailerModel(BaseModel):
     prompt: str = ""
 
 
-class SkipFields(BaseModel):
+class ForecastFields(BaseModel):
+    """EWMA forecast options, shared by every payload that samples."""
+    # Skip the model on this share of the steps below forecast_sigma (0 = off).
+    forecast_ratio: float = Field(0.0, ge=0.0, lt=1.0)
+    forecast_sigma: float = Field(0.75, gt=0.0, le=1.0)
+
+
+class SkipFields(ForecastFields):
     """Skip-layer options shared by Generate and X/Y/Z."""
     # Blocks the uncond (negative) forward skips. MOSS-Image: None = the
     # reference's (22,), [] = skip none. Anima: opt-in, None or [] = none.
@@ -327,9 +334,6 @@ class SkipFields(BaseModel):
     lowres_calibrated: bool = False
     # Anima frequency-decoupled guidance: coarse CFG scale below σ 0.90 (1 = off).
     fdg_low: float = Field(1.0, ge=0.0, le=1.0)
-    # Anima EWMA forecast: skip the model on this share of the steps below forecast_sigma (0 = off).
-    forecast_ratio: float = Field(0.0, ge=0.0, lt=1.0)
-    forecast_sigma: float = Field(0.75, gt=0.0, le=1.0)
 
     @field_validator("uncond_skip_layers", "slg_layers")
     @classmethod
@@ -399,7 +403,7 @@ class GeneratePayload(SkipFields):
         return self
 
 
-class DetailPayload(BaseModel):
+class DetailPayload(ForecastFields):
     """Standalone detailer: refine an existing image without re-sampling it."""
     input_image: str = ""
     models: List[DetailerModel] = []
@@ -425,7 +429,7 @@ class DetailPayload(BaseModel):
     blur_check: bool = False             # see GeneratePayload.blur_check
 
 
-class UpscalePayload(BaseModel):
+class UpscalePayload(ForecastFields):
     """Standalone tiled upscale of an existing image."""
     input_image: str = ""
     scale: float = Field(2.0, ge=1.0, le=8.0)
@@ -720,9 +724,15 @@ def _skip_kwargs(p: SkipFields, slg_scale: Optional[float] = None,
         kwargs["lowres_calibrated"] = True
     if not moss and p.fdg_low < 1.0:
         kwargs["fdg_low"] = float(p.fdg_low)
-    if not moss and p.forecast_ratio > 0:
-        kwargs.update(forecast_ratio=float(p.forecast_ratio), forecast_sigma=float(p.forecast_sigma))
     return kwargs
+
+
+def _forecast_kwargs(p: ForecastFields) -> dict:
+    """The EWMA forecast options of any family. The keys appear only while the
+    forecast is on, so an off run keeps its metadata and base-image fingerprint."""
+    if p.forecast_ratio > 0:
+        return {"forecast_ratio": float(p.forecast_ratio), "forecast_sigma": float(p.forecast_sigma)}
+    return {}
 
 
 def _run_generation(p: GeneratePayload, on_progress: Callable[[int, int], None],
@@ -787,7 +797,7 @@ def _run_generation(p: GeneratePayload, on_progress: Callable[[int, int], None],
             width=int(p.width), height=int(p.height),
             strength=float(p.strength), **common,
         )
-        gen_kwargs.update(_skip_kwargs(p))
+        gen_kwargs.update(_skip_kwargs(p), **_forecast_kwargs(p))
         gen_fn = ENGINE.generate_i2i
     elif p.mode == "inpaint":
         if not p.input_image or not p.mask_image:
@@ -798,7 +808,7 @@ def _run_generation(p: GeneratePayload, on_progress: Callable[[int, int], None],
             width=int(p.width), height=int(p.height),
             strength=float(p.strength), **common,
         )
-        gen_kwargs.update(_skip_kwargs(p))
+        gen_kwargs.update(_skip_kwargs(p), **_forecast_kwargs(p))
         gen_fn = ENGINE.generate_inpaint
     elif p.mode == "edit":
         if ENGINE.loaded_family != "flux2":
@@ -824,7 +834,7 @@ def _run_generation(p: GeneratePayload, on_progress: Callable[[int, int], None],
             shift=float(p.shift), **common,
         )
         gen_fn = ENGINE.generate_t2i
-        gen_kwargs.update(_skip_kwargs(p))
+        gen_kwargs.update(_skip_kwargs(p), **_forecast_kwargs(p))
 
     t0 = time.perf_counter()
     # Reuse the last base when only the post passes changed. Seed -1 asks for
@@ -871,6 +881,7 @@ def _run_generation(p: GeneratePayload, on_progress: Callable[[int, int], None],
                 progress_callback=on_progress,
                 preview_callback=on_preview if p.preview else None,
                 **_settings_knobs(p.sampler, p.scheduler, p.upscale_teacache),
+                **_forecast_kwargs(p),
             )
             upscale_info = "  |  " + unote
             upscaled = True
@@ -911,6 +922,7 @@ def _run_generation(p: GeneratePayload, on_progress: Callable[[int, int], None],
                     progress_callback=on_progress,
                     preview_callback=on_preview if p.preview else None,
                     **_settings_knobs(p.sampler, p.scheduler, detail_tc),
+                    **_forecast_kwargs(p),
                 )
                 notes.append(f"{dm.model}: {dnote.replace('Detailer: ', '')}")
                 applied.append(dm)
@@ -1002,7 +1014,8 @@ def _run_xyz(p: XYZPayload, on_progress: Callable[..., None],
     def cell_kwargs(kw: dict) -> dict:
         kw = dict(kw)
         skip = _skip_kwargs(p, kw.pop("slg_scale", None), kw.pop("slg_layers", None))
-        return {**kw, **_settings_knobs(kw["sampler"], kw["scheduler"], p.teacache), **skip}
+        return {**kw, **_settings_knobs(kw["sampler"], kw["scheduler"], p.teacache), **skip,
+                **_forecast_kwargs(p)}
 
     # A Checkpoint or Text Encoder axis leaves the last swept files loaded;
     # reload the user's.
@@ -1988,7 +2001,7 @@ async def api_upscale(p: UpscalePayload):
             teacache_sigma_floor=float(p.teacache_sigma_floor),
             progress_callback=on_progress,
             preview_callback=on_preview if p.preview else None,
-            **knobs,
+            **knobs, **_forecast_kwargs(p),
         )
         upscale_meta = {
             "scale": float(p.scale), "tile": int(p.tile),
@@ -2000,7 +2013,7 @@ async def api_upscale(p: UpscalePayload):
         gen_kwargs = dict(
             prompt=p.prompt, negative_prompt=p.neg,
             steps=int(p.steps), cfg_scale=float(p.cfg),
-            sampler=p.sampler, scheduler=p.scheduler, **knobs,
+            sampler=p.sampler, scheduler=p.scheduler, **knobs, **_forecast_kwargs(p),
         )
         # ENGINE.last_seed still holds whatever ran before; use the tile passes' seed.
         seed = ENGINE.last_upscale_seed
@@ -2065,7 +2078,7 @@ async def api_detail(p: DetailPayload):
                     teacache_sigma_floor=float(p.teacache_sigma_floor),
                     progress_callback=on_progress,
                     preview_callback=on_preview if p.preview else None,
-                    **knobs,
+                    **knobs, **_forecast_kwargs(p),
                 )
                 notes.append(f"{dm.model}: {dnote.replace('Detailer: ', '')}")
                 applied.append(dm)
@@ -2086,7 +2099,7 @@ async def api_detail(p: DetailPayload):
         gen_kwargs = dict(
             prompt=p.prompt, negative_prompt=p.neg,
             steps=int(p.steps), cfg_scale=float(p.cfg),
-            sampler=p.sampler, scheduler=p.scheduler, **knobs,
+            sampler=p.sampler, scheduler=p.scheduler, **knobs, **_forecast_kwargs(p),
         )
         out = _save_output(image, gen_kwargs, detailer=detailer_meta, seed=seed,
                            blur_check=p.blur_check)

@@ -631,7 +631,8 @@ def test_lowres_submit_guard(monkeypatch, family, graphs, compiled, teacache, co
     assert server._slg_conflict(server.GeneratePayload(prompt="p", teacache=teacache)) is None
 
 
-def test_forecast_is_sent_for_anima_only_when_on(monkeypatch):
+@pytest.mark.parametrize("family", ["anima", "moss_image", "sdxl", "sd15", "flux", "krea2", "z_image"])
+def test_forecast_is_sent_for_every_family_when_on(monkeypatch, family):
     seen = {}
 
     def fake(**kw):
@@ -639,7 +640,7 @@ def test_forecast_is_sent_for_anima_only_when_on(monkeypatch):
         seen.update(kw)
         raise RuntimeError("stop")
 
-    def run(family, **kw):
+    def run(**kw):
         loaded = _anima_loaded() if family == "anima" else LoadedModel(
             name="x", family=family, model=object(), native_res=1024)
         monkeypatch.setattr(ENGINE, "_loaded", loaded)
@@ -648,8 +649,40 @@ def test_forecast_is_sent_for_anima_only_when_on(monkeypatch):
             server._run_generation(server.GeneratePayload(prompt="a fox", **kw), lambda *a: None)
         return seen.get("forecast_ratio"), seen.get("forecast_sigma")
 
-    assert run("anima") == (None, None)
-    assert run("anima", forecast_ratio=0.4) == (0.4, 0.75)
-    assert run("anima", forecast_ratio=0.3, forecast_sigma=0.6) == (0.3, 0.6)
-    assert run("moss_image", forecast_ratio=0.4) == (None, None)
-    assert run("sdxl", forecast_ratio=0.4) == (None, None)
+    assert run() == (None, None)
+    assert run(forecast_ratio=0.4) == (0.4, 0.75)
+    assert run(forecast_ratio=0.3, forecast_sigma=0.6) == (0.3, 0.6)
+
+
+@pytest.mark.parametrize("family", ["sdxl", "flux", "anima"])
+def test_detailer_and_upscaler_passes_get_the_forecast_when_on(monkeypatch, family):
+    import detailer
+    from PIL import Image
+
+    seen = []
+
+    class FakePipeline:
+        def __init__(self, model):
+            pass
+
+        def __call__(self, **kw):
+            seen.append(kw)
+            return kw["init_image"], SimpleNamespace(vae_decode_mode="full")
+
+    monkeypatch.setattr(engine_mod, "Inpaint", FakePipeline)
+    monkeypatch.setattr(engine_mod, "ImageToImage", FakePipeline)
+    monkeypatch.setattr(detailer, "detect_regions", lambda path, image, confidence: [([8, 8, 40, 40], 0.9)] * 2)
+    eng = Engine(device="cpu")
+    eng._loaded = _anima_loaded() if family == "anima" else LoadedModel(
+        name="x", family=family, model=object(), native_res=1024)
+    image = Image.new("RGB", (64, 64))
+
+    def passes(**kw):
+        seen.clear()
+        eng.detail(image, detector_path="face.pt", **kw)
+        eng.upscale(image, scale=1.0, tile=64, overlap=0, **kw)
+        return [(s.get("forecast_ratio"), s.get("forecast_sigma")) for s in seen]
+
+    assert passes() == [(None, None)] * 3
+    assert passes(forecast_ratio=0.4) == [(0.4, 0.75)] * 3
+    assert passes(forecast_ratio=0.3, forecast_sigma=0.6) == [(0.3, 0.6)] * 3
