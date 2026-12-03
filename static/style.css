@@ -501,7 +501,7 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 .output { position: sticky; top: 58px; }   /* the 38px sticky tab bar + its 20px margin */
 .gen-bar { display: flex; flex-wrap: wrap; gap: 8px; }
 .gen-bar .btn.generate { flex: 1 1 200px; width: auto; }
-.gen-bar .chip { margin: 0; }
+.gen-bar .chip.toggle { margin: 0; }
 /* --canvas-h (set by _initCanvasFit) fills the viewport below the canvas top, so
    the whole image shows without scrolling. */
 .canvas {
