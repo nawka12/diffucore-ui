@@ -332,6 +332,7 @@ document.addEventListener('alpine:init', () => {
     batchResults: [],       // thumbnails for a >1 batch: [{url, seed}]; the last is shown
     previewUrl: null,
     preview: true,
+    advOpen: false,       // Sampling's "Advanced" section expanded
     info: '',
     lastSeed: -1,
     _titleBase: '',       // original tab title, captured on init
@@ -524,6 +525,24 @@ document.addEventListener('alpine:init', () => {
     // Z-Image runs no negative-prompt pass at CFG 1 (Turbo's setting).
     get negativeUsed() { return this.modelType !== 'FLUX' && (!this.isZImage || this.form.cfg > 1); },
     get slgAvailable() { return this.isMoss || this.modelType === 'Anima'; },
+    get lowresCalShown() {
+      return this.modelType === 'Anima' && (this.form.lowresOn || ['secant_onset', 'cogent3_pump_onset', 'cogent3_reward',
+        'secant_anneal_reward', 'cogent3_pump_onset_reward', 'cogent3_pump_rate_reward'].includes(this.form.sampler));
+    },
+    // What the collapsed "Advanced" section has switched on, so nothing that
+    // changes the image hides behind it unseen.
+    get advActive() {
+      const f = this.form, anima = this.modelType === 'Anima', on = [];
+      if (this.slgAvailable && this.parseSkipBlocks(f.uncondSkip)?.length) on.push('Uncond skip');
+      if (this.slgAvailable && f.slgScale > 0 && this.parseSkipBlocks(f.slgLayers)?.length) on.push('SLG');
+      if (anima && f.lowresOn) on.push('Half-res');
+      if (this.lowresCalShown && f.lowresCal) on.push('Calibrated half-res');
+      if (anima && f.fdgOn) on.push('Frequency guidance');
+      if (anima && f.teacacheOn) on.push('TeaCache');
+      if (this.modelType === 'SD/SDXL' && f.deepcacheOn) on.push('DeepCache');
+      if (f.forecastOn) on.push('EWMA');
+      return on;
+    },
     // Qwen3 / Qwen3-VL text-encoder files the Anima Enhance can run (no Qwen3.5).
     get enhancerModels() {
       return this.tes.filter(n => ['qwen3vl', 'qwen3'].includes(this.fileKinds.tes[n]));
@@ -651,6 +670,15 @@ document.addEventListener('alpine:init', () => {
         }
       });
       this._initGenToggles();
+      this._initCanvasFit();
+      // The tab bar is sticky: a switch made far down a page starts the new
+      // page at its top, right under the bar, instead of at the old offset.
+      this.$watch('tab', () => {
+        const bar = document.querySelector('.tabs');
+        const top = document.getElementById('maincontent').getBoundingClientRect().top + window.scrollY
+                  - bar.offsetHeight - parseFloat(getComputedStyle(bar).marginBottom);
+        if (window.scrollY > top) window.scrollTo(0, top);
+      });
       this._initTitle();
       this.connectEvents();
       this.refreshExtensions();
@@ -659,7 +687,7 @@ document.addEventListener('alpine:init', () => {
     // Per-device, so they live in localStorage rather than the shared
     // settings.json. Storage can throw (private mode, blocked site data).
     _initGenToggles() {
-      for (const k of ['preview', 'genBlur']) {
+      for (const k of ['preview', 'genBlur', 'advOpen']) {
         const key = 'diffucore.' + k;
         try {
           const v = localStorage.getItem(key);
@@ -669,6 +697,25 @@ document.addEventListener('alpine:init', () => {
           try { localStorage.setItem(key, v ? '1' : '0'); } catch (e) { /* not persisted */ }
         });
       }
+    },
+
+    // Size the Generate canvas to the viewport space below its top at scroll 0
+    // (CSS reads --canvas-h). Measured from the non-sticky grid, since the
+    // sticky .output's own rect moves with scrolling.
+    _initCanvasFit() {
+      const out = document.querySelector('.gen-layout .output');
+      const cv = out.querySelector('.canvas');
+      const fit = () => {
+        if (!cv.offsetParent) return;   // Generate tab hidden
+        const top = out.parentElement.getBoundingClientRect().top + window.scrollY
+                  + cv.getBoundingClientRect().top - out.getBoundingClientRect().top;
+        out.style.setProperty('--canvas-h', Math.max(320, Math.floor(window.innerHeight - top - 20)) + 'px');
+      };
+      window.addEventListener('resize', fit);
+      // Content above the canvas (rack wrap, connection banner, tab switch)
+      // resizes the shell. rAF keeps the resize it causes out of this callback.
+      new ResizeObserver(() => requestAnimationFrame(fit)).observe(document.querySelector('.shell'));
+      fit();
     },
 
     // ── browser-tab title reflects this device's job state ──────

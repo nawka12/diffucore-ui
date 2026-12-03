@@ -232,7 +232,13 @@ body {
 }
 
 /* ── nav tabs ─────────────────────────────────────────────────── */
+/* Sticky so tabs stay reachable deep in a page. z-index sits under the
+   dropdowns (20+) that open over it from the rack. */
 .tabs {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--bg);
   display: flex;
   gap: 2px;
   margin: 22px 0 20px;
@@ -465,15 +471,44 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 .controls { min-width: 0; }
 .controls .seg.modes { margin-bottom: 16px; }
 
+/* Sampling's collapsible "Advanced" section; .adv-on lists what is switched
+   on while it is closed. */
+.adv { margin-top: 4px; border-top: 1px solid var(--line); }
+.adv > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 10px 0 2px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--txt-2);
+}
+.adv > summary::-webkit-details-marker { display: none; }
+.adv > summary::before { content: '▸'; font-size: 9px; transition: transform 120ms ease; }
+.adv[open] > summary { margin-bottom: 12px; }
+.adv[open] > summary::before { transform: rotate(90deg); }
+.adv > summary:hover { color: var(--txt); }
+.adv > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.adv-on { flex: 1; text-align: right; font-size: 11px; font-family: var(--mono); color: var(--accent); }
+
 .seed-row { display: flex; gap: 8px; align-items: center; }
 .seed-input { flex: 1; }
 .dim-swap { text-align: center; margin: -2px 0 6px; }
 
 /* ── output column ────────────────────────────────────────────── */
-.output { position: sticky; top: 16px; }
+.output { position: sticky; top: 58px; }   /* the 38px sticky tab bar + its 20px margin */
+.gen-bar { display: flex; flex-wrap: wrap; gap: 8px; }
+.gen-bar .btn.generate { flex: 1 1 200px; width: auto; }
+.gen-bar .chip { margin: 0; }
+/* --canvas-h (set by _initCanvasFit) fills the viewport below the canvas top, so
+   the whole image shows without scrolling. */
 .canvas {
+  position: relative;
   margin-top: 14px;
-  min-height: 480px;
+  height: var(--canvas-h, auto);
+  min-height: var(--canvas-h, 480px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -482,9 +517,9 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
   border-radius: var(--r);
   overflow: hidden;
 }
-.canvas img { max-width: 100%; max-height: 78vh; display: block; }
+.canvas img { max-width: 100%; max-height: calc(var(--canvas-h, calc(78vh + 2px)) - 2px); display: block; }
 /* NSFW result blur + click-to-reveal. The radius scales with the viewport
-   (the image renders up to 78vh), clamped at both ends; scale() crops the
+   (the image renders up to the canvas height), clamped at both ends; scale() crops the
    transparent edge fade inside the overflow:hidden .canvas. */
 .result-wrap { position: relative; }
 .result-wrap img.blur {
@@ -526,8 +561,7 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 .eye-btn svg { display: block; }
 /* low-res approx latent preview: upscale to fill, keep it crisp (intentional). */
 .preview-img { width: 100%; object-fit: contain; image-rendering: pixelated; }
-.preview-toggle { margin-top: 10px; }
-.canvas.stack { align-items: stretch; justify-content: flex-start; overflow: visible; padding: 14px; }
+.canvas.stack { height: auto; align-items: stretch; justify-content: flex-start; overflow: visible; padding: 14px; }
 .placeholder {
   color: var(--txt-3);
   font-size: 13px;
@@ -574,7 +608,20 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 }
 
 /* ── progress ─────────────────────────────────────────────────── */
-.progress { margin-top: 12px; }
+.canvas > .progress {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+.canvas > .progress .bar { border-radius: 0; height: 4px; background: rgba(0,0,0,0.45); }
+.canvas > .progress .progress-label {
+  display: inline-block;
+  margin: 8px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: rgba(17,17,19,0.85);
+}
 .bar {
   height: 6px;
   background: var(--surface-3);
@@ -1402,6 +1449,8 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 @media (max-width: 1100px) {
   .gen-layout { grid-template-columns: 1fr; }
   .output { position: static; }
+  .canvas { height: auto; min-height: 480px; }
+  .canvas img { max-height: 78vh; }
   .meta-layout { grid-template-columns: 1fr; }
 }
 

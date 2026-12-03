@@ -439,146 +439,149 @@
             <p class="sub" x-show="isMoss">MOSS-Image's own CFG (3) is used as is. 1.0 skips the negative-prompt pass.</p>
             <p class="sub" x-show="isZImage">Z-Image's documented guidance g is g + 1 here (Base 4 = 5). 1.0 skips the negative-prompt pass.</p>
           </div>
-          <label class="field" x-show="slgAvailable"
-                 title="Transformer blocks (0-based) the negative-prompt pass skips inside the skip window, at no extra cost. MOSS-Image's reference skips block 22. Leave empty to skip none.">
-            <span>Uncond skip blocks <small>(block numbers; empty = none)</small></span>
-            <input type="text" x-model="form.uncondSkip" inputmode="numeric" :placeholder="isMoss ? '22' : ''" autocomplete="off" spellcheck="false">
-          </label>
-          <div class="slider" x-show="slgAvailable">
-            <div class="slider-head"><span>SLG scale</span>
-              <input type="number" x-model.number="form.slgScale" min="0" max="10" step="0.1"></div>
-            <input type="range" x-model.number="form.slgScale" min="0" max="10" step="0.1">
-            <p class="sub">Skip Layer Guidance. 0 = off. Adds a model pass per step in the window.
-              <span x-show="isMoss">The reference has no tuned value.</span>
-              <span x-show="modelType==='Anima'">Try blocks 14, 18, 24 at 1.5 with window 0.6 to 0.8, or uncond skip 16 in that window at no extra cost.</span></p>
-          </div>
-          <label class="field" x-show="slgAvailable && (form.slgScale > 0 || sweepsAxis('SLG Scale')) && !sweepsAxis('SLG Blocks')"
-                 title="Transformer blocks (0-based) the extra positive-prompt pass skips. MOSS-Image's 24 is its authors' usage example, not a tuned setting. On Anima, 14, 18, 24 at window 0.6 to 0.8 kept the composition and added the most detail across 9 seeds.">
-            <span>SLG blocks <small>(block numbers; empty = off)</small></span>
-            <input type="text" x-model="form.slgLayers" inputmode="numeric" :placeholder="isMoss ? '24' : '14'" autocomplete="off" spellcheck="false">
-          </label>
-          <div class="detail-grid" x-show="slgAvailable" style="margin-bottom: 12px"
-               title="Fractions of the sampling run where SLG and the uncond skip are active. Outside it the run uses normal CFG. 0 / 1 = every step.">
-            <label class="field"><span>Skip window start</span>
-              <input type="number" x-model.number="form.slgStart" min="0" max="1" step="0.05"></label>
-            <label class="field"><span>Skip window stop</span>
-              <input type="number" x-model.number="form.slgStop" min="0" max="1" step="0.05"></label>
-          </div>
-          <div class="slider" x-show="modelType==='Anima'">
-            <label class="chip toggle" :class="{on: form.lowresOn}"
-                   title="~1.5x faster; changes the image for a given seed. Not with CUDA Graphs or torch.compile.">
-              <input type="checkbox" x-model="form.lowresOn"> Half-res layout steps</label>
-            <div x-show="form.lowresOn">
-              <div class="slider-head"><span>until σ</span>
-                <input type="number" x-model.number="form.lowresSigma" min="0.8" max="0.99" step="0.01"></div>
-              <input type="range" x-model.number="form.lowresSigma" min="0.8" max="0.99" step="0.01">
-              <p class="sub">~1.5x faster; changes the image for a given seed.</p>
-            </div>
-          </div>
-          <div class="slider" x-show="modelType==='Anima' && (form.lowresOn || form.sampler === 'secant_onset' || form.sampler === 'cogent3_pump_onset' || form.sampler === 'cogent3_reward' || form.sampler === 'secant_anneal_reward' || form.sampler === 'cogent3_pump_onset_reward' || form.sampler === 'cogent3_pump_rate_reward')">
-            <label class="chip toggle" :class="{on: form.lowresCal}"
-                   title="Model sees a calibrated noise level in half-res steps">
-              <input type="checkbox" x-model="form.lowresCal"> Calibrated half-res</label>
-          </div>
-          <div class="slider" x-show="modelType==='Anima'">
-            <label class="chip toggle" :class="{on: form.fdgOn}"
-                   title="Weaker coarse guidance below σ 0.90, full guidance for fine detail. Same speed.">
-              <input type="checkbox" x-model="form.fdgOn"> Frequency guidance</label>
-            <div x-show="form.fdgOn">
-              <div class="slider-head"><span>coarse CFG ×</span>
-                <input type="number" x-model.number="form.fdgLow" min="0.2" max="1" step="0.05"></div>
-              <input type="range" x-model.number="form.fdgLow" min="0.2" max="1" step="0.05">
-            </div>
-          </div>
           <div class="slider" x-show="isFlowModel">
             <div class="slider-head"><span>Shift</span>
               <input type="number" x-model.number="form.shift" min="1" max="9" step="0.1" :disabled="!shiftHonored"></div>
             <input type="range" x-model.number="form.shift" min="1" max="9" step="0.1" :disabled="!shiftHonored">
             <p class="sub" x-show="!shiftHonored">Ignored by the <span x-text="form.scheduler"></span> scheduler, which derives its own shift.</p>
           </div>
-          <div class="slider" x-show="modelType==='Anima'">
-            <label class="chip toggle" :class="{on: form.teacacheOn}">
-              <input type="checkbox" x-model="form.teacacheOn"> TeaCache (faster sampling)</label>
-            <div x-show="form.teacacheOn">
-              <div class="slider-head"><span>TeaCache threshold</span>
-                <input type="number" x-model.number="form.teacache" min="0.005" max="1.0" step="0.005"></div>
-              <input type="range" x-model.number="form.teacache" min="0.005" max="1.0" step="0.005">
-              <p class="sub">Skips transformer work on low-change steps. Higher skips more: faster, lower fidelity.</p>
-              <details class="set-more">
-                <summary>Choosing a threshold</summary>
-                <p x-show="form.teacacheRule === 'drift'">The threshold bounds accumulated per-step
-                  change, so the safe value depends on sampler and steps. High step counts with
-                  single-step or secant samplers stay near-lossless up to ~0.3–0.5; few-step
-                  multistep samplers (dpmpp_2m) need 0.01 or less.</p>
-                <p x-show="form.teacacheRule === 'easy'">The threshold is τ, the predicted relative
-                  output change allowed to accumulate before a recompute: 0.05 is the paper
-                  default, 0.02 conservative, 0.10 aggressive. It is meant to hold across samplers
-                  and step counts without retuning.</p>
-              </details>
-              <div class="slider-head"><span>Never skip below σ</span>
-                <input type="number" x-model.number="form.teacacheFloor" min="0" max="1" step="0.05"></div>
-              <input type="range" x-model.number="form.teacacheFloor" min="0" max="1" step="0.05">
-              <p class="sub">Steps below this noise level always run (0 = off). Late steps drift
-                least, so an unguarded cache skips the very steps that clear the last noise and
-                leaves grain. Needed for noise-injecting samplers: cogent3_pump_rate + pump_taper
-                at 50 steps is clean at raw 0.8 with 0.45 (its detail tail).</p>
-              <div class="slider-head"><span>Decision rule</span>
-                <select x-model="form.teacacheRule">
-                  <option value="drift">Input drift (TeaCache, calibratable)</option>
-                  <option value="easy">Output change (EasyCache, experimental)</option>
-                </select></div>
-              <p class="sub">What decides a skip. TeaCache accumulates drift of the timestep-modulated
-                block input; EasyCache accumulates the model's own predicted output change. On this
-                repo's Anima setups EasyCache measured <em>worse</em> at matched skip counts and its τ
-                does not transfer between ancestral and multistep samplers. Keep Input drift unless
-                you are experimenting (see the guide).</p>
-              <label class="chip toggle" :class="{on: form.teacacheCalibrated}"
-                     x-show="form.teacacheRule === 'drift'">
-                <input type="checkbox" x-model="form.teacacheCalibrated"> Use calibrated coefficients</label>
-              <p class="sub" x-show="form.teacacheRule === 'drift'">Maps the threshold through the
-                fitted curve (Settings → TeaCache) so it tracks true per-step change. When off, the
-                raw estimate maps differently; re-tune the threshold.</p>
-              <div class="slider-head"><span>Forecast basis</span>
-                <select x-model="form.teacacheForecast">
-                  <option value="hermite">HiCache (Hermite, order 2)</option>
-                  <option value="taylor">TaylorSeer (linear)</option>
-                </select></div>
-              <p class="sub">How skipped steps extrapolate the cached residual. HiCache's damped
-                Hermite basis tracks curved trajectories the linear forecast overshoots; same
-                skip decisions, only the skip output changes. Measurably better with ancestral
-                samplers; on plain euler TaylorSeer is marginally closer to the uncached image.</p>
+          <details class="adv" :open="advOpen" @toggle="advOpen = $el.open">
+            <summary>Advanced<span class="adv-on" x-show="!advOpen" x-text="advActive.join(' · ')"></span></summary>
+            <label class="field" x-show="slgAvailable"
+                   title="Transformer blocks (0-based) the negative-prompt pass skips inside the skip window, at no extra cost. MOSS-Image's reference skips block 22. Leave empty to skip none.">
+              <span>Uncond skip blocks <small>(block numbers; empty = none)</small></span>
+              <input type="text" x-model="form.uncondSkip" inputmode="numeric" :placeholder="isMoss ? '22' : ''" autocomplete="off" spellcheck="false">
+            </label>
+            <div class="slider" x-show="slgAvailable">
+              <div class="slider-head"><span>SLG scale</span>
+                <input type="number" x-model.number="form.slgScale" min="0" max="10" step="0.1"></div>
+              <input type="range" x-model.number="form.slgScale" min="0" max="10" step="0.1">
+              <p class="sub">Skip Layer Guidance. 0 = off. Adds a model pass per step in the window.
+                <span x-show="isMoss">The reference has no tuned value.</span>
+                <span x-show="modelType==='Anima'">Try blocks 14, 18, 24 at 1.5 with window 0.6 to 0.8, or uncond skip 16 in that window at no extra cost.</span></p>
             </div>
-          </div>
-          <div class="slider" x-show="modelType==='SD/SDXL'">
-            <label class="chip toggle" :class="{on: form.deepcacheOn}">
-              <input type="checkbox" x-model="form.deepcacheOn"> DeepCache</label>
-            <span class="help-tip" title="Reuses the UNet's deep features on some steps. Every step still runs the model, but cached steps only run its shallow (detail) layers. SD/SDXL only.&#10;&#10;It can be combined with EWMA forecasting, since they save time in different ways. With both on, a cached feature can span a forecast step and be a little staler than with DeepCache alone.&#10;&#10;It also speeds up the detailer and upscaler passes.">(?)</span>
-            <div x-show="form.deepcacheOn">
-              <div class="slider-head"><span>DeepCache interval</span>
-                <input type="number" x-model.number="form.deepcache" min="2" max="5" step="1"></div>
-              <input type="range" x-model.number="form.deepcache" min="2" max="5" step="1">
-              <p class="sub">Reuses deep UNet features across steps, recomputing only the detail layers.</p>
-              <details class="set-more">
-                <summary>Choosing an interval</summary>
-                <p>Interval N runs the full UNet every Nth step and reuses the cache on the others;
-                  higher is faster but loses fidelity. N=2 is a near-lossless ~1.5–1.8× speedup;
-                  3 and up trade more quality for speed.</p>
-              </details>
+            <label class="field" x-show="slgAvailable && (form.slgScale > 0 || sweepsAxis('SLG Scale')) && !sweepsAxis('SLG Blocks')"
+                   title="Transformer blocks (0-based) the extra positive-prompt pass skips. MOSS-Image's 24 is its authors' usage example, not a tuned setting. On Anima, 14, 18, 24 at window 0.6 to 0.8 kept the composition and added the most detail across 9 seeds.">
+              <span>SLG blocks <small>(block numbers; empty = off)</small></span>
+              <input type="text" x-model="form.slgLayers" inputmode="numeric" :placeholder="isMoss ? '24' : '14'" autocomplete="off" spellcheck="false">
+            </label>
+            <div class="detail-grid" x-show="slgAvailable" style="margin-bottom: 12px"
+                 title="Fractions of the sampling run where SLG and the uncond skip are active. Outside it the run uses normal CFG. 0 / 1 = every step.">
+              <label class="field"><span>Skip window start</span>
+                <input type="number" x-model.number="form.slgStart" min="0" max="1" step="0.05"></label>
+              <label class="field"><span>Skip window stop</span>
+                <input type="number" x-model.number="form.slgStop" min="0" max="1" step="0.05"></label>
             </div>
-          </div>
-          <div class="slider">
-            <label class="chip toggle" :class="{on: form.forecastOn}">
-              <input type="checkbox" x-model="form.forecastOn"> EWMA forecasting</label>
-            <span class="help-tip" title="Skips the whole model on a share of the low-noise steps, which begin partway through the run, and uses an exponentially weighted moving average of the model's earlier outputs in their place. The first and last step always run. A higher share is faster but softens fine detail, and it changes the image for a given seed. It also speeds up the detailer and upscaler passes.&#10;&#10;It works with DeepCache, TeaCache, half-res and SLG. The Anima reward samplers (cogent3_reward and the other _reward samplers) can't be used with it. Shifted flow schedules such as FLUX.2 keep most steps above &quot;below σ&quot;, so raise it there to see a speedup.">(?)</span>
-            <div x-show="form.forecastOn">
-              <div class="slider-head"><span>share of steps</span>
-                <input type="number" x-model.number="form.forecastRatio" min="0.1" max="0.6" step="0.05"></div>
-              <input type="range" x-model.number="form.forecastRatio" min="0.1" max="0.6" step="0.05">
-              <div class="slider-head"><span>below σ</span>
-                <input type="number" x-model.number="form.forecastSigma" min="0.3" max="0.95" step="0.05"></div>
-              <input type="range" x-model.number="form.forecastSigma" min="0.3" max="0.95" step="0.05">
+            <div class="slider" x-show="modelType==='Anima'">
+              <label class="chip toggle" :class="{on: form.lowresOn}"
+                     title="~1.5x faster; changes the image for a given seed. Not with CUDA Graphs or torch.compile.">
+                <input type="checkbox" x-model="form.lowresOn"> Half-res layout steps</label>
+              <div x-show="form.lowresOn">
+                <div class="slider-head"><span>until σ</span>
+                  <input type="number" x-model.number="form.lowresSigma" min="0.8" max="0.99" step="0.01"></div>
+                <input type="range" x-model.number="form.lowresSigma" min="0.8" max="0.99" step="0.01">
+                <p class="sub">~1.5x faster; changes the image for a given seed.</p>
+              </div>
             </div>
-          </div>
+            <div class="slider" x-show="lowresCalShown">
+              <label class="chip toggle" :class="{on: form.lowresCal}"
+                     title="Model sees a calibrated noise level in half-res steps">
+                <input type="checkbox" x-model="form.lowresCal"> Calibrated half-res</label>
+            </div>
+            <div class="slider" x-show="modelType==='Anima'">
+              <label class="chip toggle" :class="{on: form.fdgOn}"
+                     title="Weaker coarse guidance below σ 0.90, full guidance for fine detail. Same speed.">
+                <input type="checkbox" x-model="form.fdgOn"> Frequency guidance</label>
+              <div x-show="form.fdgOn">
+                <div class="slider-head"><span>coarse CFG ×</span>
+                  <input type="number" x-model.number="form.fdgLow" min="0.2" max="1" step="0.05"></div>
+                <input type="range" x-model.number="form.fdgLow" min="0.2" max="1" step="0.05">
+              </div>
+            </div>
+            <div class="slider" x-show="modelType==='Anima'">
+              <label class="chip toggle" :class="{on: form.teacacheOn}">
+                <input type="checkbox" x-model="form.teacacheOn"> TeaCache (faster sampling)</label>
+              <div x-show="form.teacacheOn">
+                <div class="slider-head"><span>TeaCache threshold</span>
+                  <input type="number" x-model.number="form.teacache" min="0.005" max="1.0" step="0.005"></div>
+                <input type="range" x-model.number="form.teacache" min="0.005" max="1.0" step="0.005">
+                <p class="sub">Skips transformer work on low-change steps. Higher skips more: faster, lower fidelity.</p>
+                <details class="set-more">
+                  <summary>Choosing a threshold</summary>
+                  <p x-show="form.teacacheRule === 'drift'">The threshold bounds accumulated per-step
+                    change, so the safe value depends on sampler and steps. High step counts with
+                    single-step or secant samplers stay near-lossless up to ~0.3–0.5; few-step
+                    multistep samplers (dpmpp_2m) need 0.01 or less.</p>
+                  <p x-show="form.teacacheRule === 'easy'">The threshold is τ, the predicted relative
+                    output change allowed to accumulate before a recompute: 0.05 is the paper
+                    default, 0.02 conservative, 0.10 aggressive. It is meant to hold across samplers
+                    and step counts without retuning.</p>
+                </details>
+                <div class="slider-head"><span>Never skip below σ</span>
+                  <input type="number" x-model.number="form.teacacheFloor" min="0" max="1" step="0.05"></div>
+                <input type="range" x-model.number="form.teacacheFloor" min="0" max="1" step="0.05">
+                <p class="sub">Steps below this noise level always run (0 = off). Late steps drift
+                  least, so an unguarded cache skips the very steps that clear the last noise and
+                  leaves grain. Needed for noise-injecting samplers: cogent3_pump_rate + pump_taper
+                  at 50 steps is clean at raw 0.8 with 0.45 (its detail tail).</p>
+                <div class="slider-head"><span>Decision rule</span>
+                  <select x-model="form.teacacheRule">
+                    <option value="drift">Input drift (TeaCache, calibratable)</option>
+                    <option value="easy">Output change (EasyCache, experimental)</option>
+                  </select></div>
+                <p class="sub">What decides a skip. TeaCache accumulates drift of the timestep-modulated
+                  block input; EasyCache accumulates the model's own predicted output change. On this
+                  repo's Anima setups EasyCache measured <em>worse</em> at matched skip counts and its τ
+                  does not transfer between ancestral and multistep samplers. Keep Input drift unless
+                  you are experimenting (see the guide).</p>
+                <label class="chip toggle" :class="{on: form.teacacheCalibrated}"
+                       x-show="form.teacacheRule === 'drift'">
+                  <input type="checkbox" x-model="form.teacacheCalibrated"> Use calibrated coefficients</label>
+                <p class="sub" x-show="form.teacacheRule === 'drift'">Maps the threshold through the
+                  fitted curve (Settings → TeaCache) so it tracks true per-step change. When off, the
+                  raw estimate maps differently; re-tune the threshold.</p>
+                <div class="slider-head"><span>Forecast basis</span>
+                  <select x-model="form.teacacheForecast">
+                    <option value="hermite">HiCache (Hermite, order 2)</option>
+                    <option value="taylor">TaylorSeer (linear)</option>
+                  </select></div>
+                <p class="sub">How skipped steps extrapolate the cached residual. HiCache's damped
+                  Hermite basis tracks curved trajectories the linear forecast overshoots; same
+                  skip decisions, only the skip output changes. Measurably better with ancestral
+                  samplers; on plain euler TaylorSeer is marginally closer to the uncached image.</p>
+              </div>
+            </div>
+            <div class="slider" x-show="modelType==='SD/SDXL'">
+              <label class="chip toggle" :class="{on: form.deepcacheOn}">
+                <input type="checkbox" x-model="form.deepcacheOn"> DeepCache</label>
+              <span class="help-tip" title="Reuses the UNet's deep features on some steps. Every step still runs the model, but cached steps only run its shallow (detail) layers. SD/SDXL only.&#10;&#10;It can be combined with EWMA forecasting, since they save time in different ways. With both on, a cached feature can span a forecast step and be a little staler than with DeepCache alone.&#10;&#10;It also speeds up the detailer and upscaler passes.">(?)</span>
+              <div x-show="form.deepcacheOn">
+                <div class="slider-head"><span>DeepCache interval</span>
+                  <input type="number" x-model.number="form.deepcache" min="2" max="5" step="1"></div>
+                <input type="range" x-model.number="form.deepcache" min="2" max="5" step="1">
+                <p class="sub">Reuses deep UNet features across steps, recomputing only the detail layers.</p>
+                <details class="set-more">
+                  <summary>Choosing an interval</summary>
+                  <p>Interval N runs the full UNet every Nth step and reuses the cache on the others;
+                    higher is faster but loses fidelity. N=2 is a near-lossless ~1.5–1.8× speedup;
+                    3 and up trade more quality for speed.</p>
+                </details>
+              </div>
+            </div>
+            <div class="slider">
+              <label class="chip toggle" :class="{on: form.forecastOn}">
+                <input type="checkbox" x-model="form.forecastOn"> EWMA forecasting</label>
+              <span class="help-tip" title="Skips the whole model on a share of the low-noise steps, which begin partway through the run, and uses an exponentially weighted moving average of the model's earlier outputs in their place. The first and last step always run. A higher share is faster but softens fine detail, and it changes the image for a given seed. It also speeds up the detailer and upscaler passes.&#10;&#10;It works with DeepCache, TeaCache, half-res and SLG. The Anima reward samplers (cogent3_reward and the other _reward samplers) can't be used with it. Shifted flow schedules such as FLUX.2 keep most steps above &quot;below σ&quot;, so raise it there to see a speedup.">(?)</span>
+              <div x-show="form.forecastOn">
+                <div class="slider-head"><span>share of steps</span>
+                  <input type="number" x-model.number="form.forecastRatio" min="0.1" max="0.6" step="0.05"></div>
+                <input type="range" x-model.number="form.forecastRatio" min="0.1" max="0.6" step="0.05">
+                <div class="slider-head"><span>below σ</span>
+                  <input type="number" x-model.number="form.forecastSigma" min="0.3" max="0.95" step="0.05"></div>
+                <input type="range" x-model.number="form.forecastSigma" min="0.3" max="0.95" step="0.05">
+              </div>
+            </div>
+          </details>
         </fieldset>
 
         <fieldset x-show="!sweeping">
@@ -845,35 +848,25 @@
 
       <!-- output -->
       <div class="output">
-        <button class="btn primary generate" x-show="!busy" @click="runGenerate()"
-                x-text="sweeping ? 'Generate grid' : (batchCount > 1 ? 'Generate ×' + batchCount : 'Generate')"></button>
-        <button class="btn generate cancel" x-show="busy" @click="cancel()" :disabled="cancelling"
-                x-text="cancelling ? 'Cancelling…' : 'Cancel'"></button>
-        <label class="chip toggle preview-toggle" :class="{on: preview}">
-          <input type="checkbox" x-model="preview"> Live preview
-        </label>
-        <label class="chip toggle preview-toggle" :class="{on: genBlur}"
-               title="Blur freshly generated results at or above the rating chosen in Settings → Gallery until clicked. Independent of the gallery blur setting; with this on, results are AI-rated either way.">
-          <input type="checkbox" x-model="genBlur"> Blur NSFW
-        </label>
-        <div class="progress" x-show="busy">
-          <div class="bar"><div class="fill" :style="`transform:scaleX(${progressPct / 100})`"></div></div>
-          <span class="progress-label"><span x-show="calibrating">Calibrating (one-time) · </span><span x-text="progressLabel"></span></span>
-        </div>
-
-        <!-- shared queue, visible to every device -->
-        <div class="queue" x-show="queue.length">
-          <template x-for="j in queue" :key="j.id">
-            <div class="queue-item" :class="{running: j.status==='running', mine: j.id===myJobId || _myBatchIds.includes(j.id)}">
-              <span class="queue-dot" x-text="j.status==='running' ? '●' : '◷'"></span>
-              <span class="queue-label" x-text="j.label"></span>
-              <span class="queue-prog" x-show="j.status==='running' && runProg.total"
-                    x-text="runProg.step + '/' + runProg.total"></span>
-              <button class="queue-x" @click="cancel(j.id)" title="Cancel" aria-label="Cancel job">✕</button>
-            </div>
-          </template>
+        <div class="gen-bar">
+          <button class="btn primary generate" x-show="!busy" @click="runGenerate()"
+                  x-text="sweeping ? 'Generate grid' : (batchCount > 1 ? 'Generate ×' + batchCount : 'Generate')"></button>
+          <button class="btn generate cancel" x-show="busy" @click="cancel()" :disabled="cancelling"
+                  x-text="cancelling ? 'Cancelling…' : 'Cancel'"></button>
+          <label class="chip toggle" :class="{on: preview}">
+            <input type="checkbox" x-model="preview"> Live preview
+          </label>
+          <label class="chip toggle" :class="{on: genBlur}"
+                 title="Blur freshly generated results at or above the rating chosen in Settings → Gallery until clicked. Independent of the gallery blur setting; with this on, results are AI-rated either way.">
+            <input type="checkbox" x-model="genBlur"> Blur NSFW
+          </label>
         </div>
         <div class="canvas" :class="{stack: sweeping}">
+          <!-- overlaid so a run starting or ending never moves the image -->
+          <div class="progress" x-show="busy">
+            <div class="bar"><div class="fill" :style="`transform:scaleX(${progressPct / 100})`"></div></div>
+            <span class="progress-label"><span x-show="calibrating">Calibrating (one-time) · </span><span x-text="progressLabel"></span></span>
+          </div>
           <template x-if="sweeping">
             <div class="grids">
               <!-- first in the DOM so the sticky pill stays reachable -->
@@ -932,6 +925,19 @@
             </div>
           </template>
           <template x-if="!sweeping && !(busy && previewUrl) && !resultUrl"><div class="placeholder">No image yet</div></template>
+        </div>
+
+        <!-- shared queue, visible to every device -->
+        <div class="queue" x-show="queue.length">
+          <template x-for="j in queue" :key="j.id">
+            <div class="queue-item" :class="{running: j.status==='running', mine: j.id===myJobId || _myBatchIds.includes(j.id)}">
+              <span class="queue-dot" x-text="j.status==='running' ? '●' : '◷'"></span>
+              <span class="queue-label" x-text="j.label"></span>
+              <span class="queue-prog" x-show="j.status==='running' && runProg.total"
+                    x-text="runProg.step + '/' + runProg.total"></span>
+              <button class="queue-x" @click="cancel(j.id)" title="Cancel" aria-label="Cancel job">✕</button>
+            </div>
+          </template>
         </div>
         <div class="batch-strip" x-show="batchResults.length > 1 && !sweeping">
           <template x-for="(b, i) in batchResults" :key="b.url">

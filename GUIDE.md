@@ -41,8 +41,8 @@ network/share flags, architecture, and status.
 - **CFG guidance interval**: opt-in speedup for Anima and SD/SDXL that applies
   CFG only in a middle fraction of the sampling run and skips the negative-prompt
   model pass outside it (Settings → Sampler defaults).
-- **DeepCache**: opt-in sampling speedup for SD/SDXL (Generate chip with an
-  interval of 2 to 5). Every Nth UNet evaluation runs in full and the others
+- **DeepCache**: opt-in sampling speedup for SD/SDXL (chip under Sampling →
+  Advanced, with an interval of 2 to 5). Every Nth UNet evaluation runs in full and the others
   reuse the deep up-path features, recomputing only the shallow blocks. The chip
   also applies to the detailer and the upscaler's tile passes, including the
   standalone Detail and Upscale actions.
