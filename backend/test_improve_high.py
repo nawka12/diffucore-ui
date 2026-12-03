@@ -282,6 +282,23 @@ def test_gallery_delete_moves_to_trash(monkeypatch, tmp_path):
     assert resp["deleted"] == "01-01-2026/01-123.png"
 
 
+def test_gallery_delete_keeps_old_image_in_trash(monkeypatch, tmp_path):
+    # Retention counts from the delete, not from when the image was generated.
+    _, target = _setup_outputs(tmp_path, monkeypatch)
+    old = time.time() - 30 * 86400
+    os.utime(target, (old, old))
+    server.api_gallery_delete(path="01-01-2026/01-123.png")
+    assert len(list(server._TRASH_DIR.iterdir())) == 1
+
+
+def test_gallery_delete_permanent_skips_trash(monkeypatch, tmp_path):
+    _, target = _setup_outputs(tmp_path, monkeypatch)
+    resp = server.api_gallery_delete(path="01-01-2026/01-123.png", permanent=True)
+    assert not target.exists()
+    assert not server._TRASH_DIR.exists()
+    assert resp == {"deleted": "01-01-2026/01-123.png", "trashed": None}
+
+
 # ── gallery nsfw flags (prompt-derived rating for the blur) ──────────
 
 def _save_with_params(path, params: str) -> None:

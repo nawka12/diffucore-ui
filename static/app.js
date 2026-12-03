@@ -362,7 +362,7 @@ document.addEventListener('alpine:init', () => {
     // ── settings panel (global, non-per-image knobs) ────────────
     settingsOpen: false,
     settingsTab: 'teacache',
-    settings: { curvature: 0.25, eta_max: 1.0, gate_reduce: 'all', beta_alpha: 0.6, beta_beta: 0.6, lq_threshold: 0.025, cfg_interval_start: 0.0, cfg_interval_end: 1.0, teacache_uncond_scale: 1.0, vae_tiling: 'auto', metadata_format: 'a1111', gen_defaults: null, nsfw_blur: true, blur_min_rating: 'R', enhancer_model: 'qwen3vl_4b_bf16.safetensors', enhancer_int8: false },
+    settings: { curvature: 0.25, eta_max: 1.0, gate_reduce: 'all', beta_alpha: 0.6, beta_beta: 0.6, lq_threshold: 0.025, cfg_interval_start: 0.0, cfg_interval_end: 1.0, teacache_uncond_scale: 1.0, vae_tiling: 'auto', metadata_format: 'a1111', gen_defaults: null, nsfw_blur: true, blur_min_rating: 'R', delete_skips_trash: false, enhancer_model: 'qwen3vl_4b_bf16.safetensors', enhancer_int8: false },
     teacacheStatus: { loaded: false, calibratable: false, family: null, coefficients: null },
     calibratingTea: false,
     taggerStatus: { available: false, loaded: false, rated: 0, total: 0 },
@@ -2608,7 +2608,8 @@ document.addEventListener('alpine:init', () => {
       const path = this.selected.path;
       const idx = this.lightbox.index;
       try {
-        const r = await fetch('/api/gallery?path=' + encodeURIComponent(path), {
+        const permanent = this.settings.delete_skips_trash ? '&permanent=true' : '';
+        const r = await fetch('/api/gallery?path=' + encodeURIComponent(path) + permanent, {
           method: 'DELETE',
         });
         if (!r.ok) {

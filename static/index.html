@@ -1115,7 +1115,7 @@
             <button class="btn small"
                     :class="{danger: deleteConfirm}"
                     @click="deleteSelected()"
-                    x-text="deleteConfirm ? 'Confirm delete?' : 'Delete'"
+                    x-text="deleteConfirm ? (settings.delete_skips_trash ? 'Delete forever?' : 'Confirm delete?') : 'Delete'"
                     @click.outside="deleteConfirm=false"></button>
           </div>
         </div>
@@ -1357,6 +1357,18 @@
               <p class="set-foot muted" x-show="!taggerStatus.available">Install the optional
                 <code>timm</code> package (included in <code>requirements.txt</code>) to enable
                 AI ratings. Until then, blur falls back to prompt-based detection.</p>
+            </section>
+            <section class="settings-sec stacked" x-show="settingsTab==='gallery'">
+              <div class="set-head">
+                <h3>Delete</h3>
+                <span class="set-badge" :class="{danger: settings.delete_skips_trash}"
+                      x-text="settings.delete_skips_trash ? 'Permanent' : 'Trash, 7 days'"></span>
+              </div>
+              <label class="chip" :class="{on: settings.delete_skips_trash}">
+                <input type="checkbox" x-model="settings.delete_skips_trash" @change="saveSettings()">
+                Skip trash
+              </label>
+              <p class="set-foot">Trashed images can be restored by hand from <code>outputs/.trash</code>.</p>
             </section>
 
             <!-- Generate form defaults -->

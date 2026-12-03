@@ -522,6 +522,8 @@ class Settings(BaseModel):
     nsfw_blur: bool = True
     # Lowest rating that gets blurred. No "XXX": the AI rater never outputs it.
     blur_min_rating: Literal["PG13", "R", "X"] = "R"
+    # Gallery Delete erases the file instead of moving it to outputs/.trash.
+    delete_skips_trash: bool = False
     # Prompt enhance: the LM Anima's Enhance runs (Krea 2 uses its own text
     # encoder), and INT8 linears for either (about half the VRAM, a bit slower).
     enhancer_model: str = "qwen3vl_4b_bf16.safetensors"
@@ -2622,19 +2624,26 @@ def api_thumb(path: str):
 
 
 @app.delete("/api/gallery")
-def api_gallery_delete(path: str):
+def api_gallery_delete(path: str, permanent: bool = False):
     """Soft-delete a gallery image: move it to ``outputs/.trash/`` under a
-    timestamped name, drop its thumbnails and invalidate the gallery caches."""
+    timestamped name (or erase it when ``permanent``), drop its thumbnails and
+    invalidate the gallery caches."""
     target = (OUTPUTS_DIR / path).resolve()
     outputs_root = OUTPUTS_DIR.resolve()
     if outputs_root not in target.parents or not target.is_file():
         raise HTTPException(status_code=404, detail="Image not found")
-    _TRASH_DIR.mkdir(parents=True, exist_ok=True)
-    # Nanosecond stamp: same-named files deleted in the same second must not
-    # overwrite each other.
-    trashed = _TRASH_DIR / f"{time.time_ns()}_{target.name}"
+    trashed = None
     try:
-        shutil.move(str(target), str(trashed))
+        if permanent:
+            target.unlink()
+        else:
+            _TRASH_DIR.mkdir(parents=True, exist_ok=True)
+            # Nanosecond stamp: same-named files deleted in the same second
+            # must not overwrite each other.
+            trashed = _TRASH_DIR / f"{time.time_ns()}_{target.name}"
+            shutil.move(str(target), str(trashed))
+            # The move keeps the generation mtime; retention must count from now.
+            os.utime(trashed)
     except OSError as e:
         raise HTTPException(status_code=500, detail=f"Could not delete: {e}")
     _purge_thumb_cache(target)
@@ -2644,7 +2653,7 @@ def api_gallery_delete(path: str):
         _purge_trash()
     except Exception as e:  # noqa: BLE001  never let cleanup fail the delete
         log.warning("trash purge failed: %s", e)
-    return {"deleted": path, "trashed": trashed.name}
+    return {"deleted": path, "trashed": trashed.name if trashed else None}
 
 
 @app.get("/api/metadata")

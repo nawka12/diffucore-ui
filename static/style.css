@@ -1122,6 +1122,9 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 }
 .set-badge.teal   { color: var(--teal);   border-color: rgba(93, 214, 192, 0.35); }
 .set-badge.accent { color: var(--accent); border-color: rgba(232, 160, 101, 0.40); }
+.set-badge.danger { color: var(--danger); border-color: rgba(217, 101, 91, 0.40); }
+/* A second block under the same settings tab. */
+.settings-sec.stacked { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
 
 .set-purpose {
   font-size: 13px;
