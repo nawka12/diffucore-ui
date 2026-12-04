@@ -658,6 +658,15 @@ bugs, just how the model responds):
   same best-of-6 layout pick as `cogent3_reward` (same scoring and limits; plain
   `cogent3_pump_rate` without enough prompt tags). Pairs with `pump_taper`.
 
+- **Avoid negative tags (Anima reward samplers).** The pick also scores against
+  the negative prompt's danbooru tags: each one the WD tagger finds on a particle's
+  lookahead costs log(1 - p), so one clearly present item outweighs the prompt
+  tags. Tags that are also in the prompt are ignored, and quality words
+  (`worst quality`, `jpeg artifacts`) aren't tagger tags, so they do nothing. On 12
+  saved runs, items that were in 34% of the plain picks were in 5% with the
+  penalty, for a small loss in prompt-tag score. Off by default; the metadata
+  lists the penalized tags after `avoid=`.
+
 - **The `secant_tilt` scheduler** is built for `secant_anneal` and replaces
   `beta_mix` as its pairing. It came from measuring where AnimaFranken v1.3
   decides what (1024×1536, CFG 5, CFG interval 0.1–0.75):

@@ -1707,6 +1707,7 @@ class Engine:
         fdg_low: float = 1.0,
         forecast_ratio: float = 0.0,
         forecast_sigma: float = 0.75,
+        reward_negative: bool = False,
         progress_callback: Callable[[int, int], None] | None = None,
         preview_callback: Callable[[Image.Image], None] | None = None,
     ) -> Tuple[Image.Image, str]:
@@ -1762,8 +1763,8 @@ class Engine:
         if forecast_ratio > 0:
             kwargs.update(forecast_ratio=forecast_ratio, forecast_sigma=forecast_sigma)
         self._last_reward = ""
-        reward_fn = (reward_fn_for(prompt) if self._loaded.family == MODEL_FAMILY_ANIMA
-                     and sampler in REWARD_SAMPLERS else None)
+        reward_fn = (reward_fn_for(prompt, negative_prompt if reward_negative else "")
+                     if self._loaded.family == MODEL_FAMILY_ANIMA and sampler in REWARD_SAMPLERS else None)
         if reward_fn is not None:
             kwargs["reward_fn"] = reward_fn
         try:
@@ -1774,6 +1775,8 @@ class Engine:
         r = getattr(pipeline_info, "reward", None)
         if r:
             self._last_reward = f"k={r['k']}, pick={r['pick']}, tags={', '.join(reward_fn.tags)}"
+            if getattr(reward_fn, "avoid", None):
+                self._last_reward += f", avoid={', '.join(reward_fn.avoid)}"
             info += f" | Reward: {self._last_reward}"
         return image, info
 

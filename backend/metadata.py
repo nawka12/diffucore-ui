@@ -693,6 +693,8 @@ def workspace_fields(meta: dict) -> dict:
     if fc > 0:
         out["forecastRatio"] = min(fc, 0.99)
         out["forecastSigma"] = min(max(fc_sigma, 0.05), 1.0)
+    # The reward note lists the penalized negative tags only when the penalty ran.
+    out["rewardNeg"] = "avoid=" in str(meta.get("reward", ""))
     detailer = extract_detailer(meta)
     if detailer:
         out["detailer"] = detailer

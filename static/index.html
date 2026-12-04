@@ -488,6 +488,11 @@
                      title="Model sees a calibrated noise level in half-res steps">
                 <input type="checkbox" x-model="form.lowresCal"> Calibrated half-res</label>
             </div>
+            <div class="slider" x-show="isRewardSampler">
+              <label class="chip toggle" :class="{on: form.rewardNeg}"
+                     title="The reward pick also scores against negative-prompt tags the WD tagger finds">
+                <input type="checkbox" x-model="form.rewardNeg"> Avoid negative tags</label>
+            </div>
             <div class="slider" x-show="modelType==='Anima'">
               <label class="chip toggle" :class="{on: form.fdgOn}"
                      title="Weaker coarse guidance below σ 0.90, full guidance for fine detail. Same speed.">

@@ -130,6 +130,28 @@ def test_reward_is_the_mean_log_of_the_floored_probabilities(monkeypatch):
     assert got[1].item() == pytest.approx(torch.log(torch.tensor(0.01)).item())
 
 
+def test_negative_tags_subtract_the_floored_log_of_their_absence(monkeypatch):
+    monkeypatch.setattr(rw.tagger_mod, "timm_available", lambda: True)
+    monkeypatch.setattr(rw, "_vocab", lambda: _VOCAB)
+    probs = torch.zeros(2, len(_VOCAB))
+    probs[:, [_VOCAB["smile"], _VOCAB["window"], _VOCAB["indoors"]]] = 0.5
+    probs[0, _VOCAB["red_dress"]] = 0.75
+    probs[1, _VOCAB["red_dress"]] = 1.0                 # 1 - p floored to 0.01
+    probs[:, _VOCAB["2girls"]] = 0.5
+    monkeypatch.setattr(rw, "tag_probs", lambda model, images: probs)
+    monkeypatch.setattr(rw.tagger_mod.TAGGER, "load", lambda: _Probe())
+    plain = rw.reward_fn_for("smile, window, indoors")
+    assert plain.avoid == [] and torch.equal(plain(torch.zeros(2, 3, 8, 8)),
+                                             rw.reward_fn_for("smile, window, indoors", "")(torch.zeros(2, 3, 8, 8)))
+    # quality words are dropped and a tag the prompt asks for is never penalized
+    fn = rw.reward_fn_for("smile, window, indoors", "worst quality, red dress, 2girls, smile")
+    assert fn.avoid == ["red_dress", "2girls"]
+    base, got = plain(torch.zeros(2, 3, 8, 8)), fn(torch.zeros(2, 3, 8, 8))
+    log = lambda v: torch.log(torch.tensor(v)).item()
+    assert got[0].item() == pytest.approx(base[0].item() + log(0.25) + log(0.5))
+    assert got[1].item() == pytest.approx(base[1].item() + log(0.01) + log(0.5))
+
+
 def test_too_few_tags_returns_none_without_loading_the_tagger(monkeypatch):
     monkeypatch.setattr(rw.tagger_mod, "timm_available", lambda: True)
     monkeypatch.setattr(rw, "_vocab", lambda: _VOCAB)
@@ -251,11 +273,17 @@ def _anima_engine(monkeypatch, pick, parents=None):
             return Image.new("RGB", (8, 8)), SimpleNamespace(vae_decode_mode="full", reward=reward)
 
     monkeypatch.setattr(engine, "TextToImage", FakePipeline)
-    monkeypatch.setattr(engine, "reward_fn_for", lambda prompt: _fn if len(prompt) > 5 else None)
+    def reward_fn_for(prompt, negative=""):
+        _NEGATIVES.append(negative)
+        return _fn if len(prompt) > 5 else None
+    monkeypatch.setattr(engine, "reward_fn_for", reward_fn_for)
     eng = engine.Engine(device="cpu")
     eng._loaded = engine.LoadedModel(name="Anima(x)", family="anima", native_res=1024,
                                      model=SimpleNamespace(backbone=SimpleNamespace(blocks=[0] * 28)))
     return eng, seen
+
+
+_NEGATIVES = []   # what the engine handed reward_fn_for as the negative prompt
 
 
 def _fn(images):
@@ -273,6 +301,40 @@ def test_engine_passes_the_reward_fn_only_to_a_reward_sampler_with_enough_tags(m
     assert eng.last_reward == "k=6, pick=2, tags=smile, window, indoors"
     _, info = eng.generate_t2i("a long prompt", sampler="cogent3", scheduler="flow", steps=8)
     assert "reward_fn" not in seen and "Reward" not in info and eng.last_reward == ""
+
+
+def test_engine_hands_the_negative_prompt_to_the_reward_only_when_asked(monkeypatch):
+    eng, seen = _anima_engine(monkeypatch, pick=1)
+    eng.generate_t2i("a long prompt", negative_prompt="hat", sampler="cogent3_reward", scheduler="flow", steps=8)
+    assert _NEGATIVES[-1] == "" and eng.last_reward == "k=6, pick=1, tags=smile, window, indoors"
+    _fn.avoid = ["hat"]
+    try:
+        _, info = eng.generate_t2i("a long prompt", negative_prompt="hat", sampler="cogent3_reward",
+                                   scheduler="flow", steps=8, reward_negative=True)
+    finally:
+        del _fn.avoid
+    assert _NEGATIVES[-1] == "hat"
+    assert eng.last_reward == "k=6, pick=1, tags=smile, window, indoors, avoid=hat"
+    assert "Reward: k=6, pick=1, tags=smile, window, indoors, avoid=hat" in info
+
+
+def test_restoring_an_image_turns_avoid_negative_tags_on_only_if_it_ran():
+    on = md.workspace_fields({"sampler": "cogent3_reward", "reward": "k=6, pick=1, tags=a, b, c, avoid=hat"})
+    off = md.workspace_fields({"sampler": "cogent3_reward", "reward": "k=6, pick=1, tags=a, b, c"})
+    assert on["rewardNeg"] is True and off["rewardNeg"] is False
+
+
+def test_server_sends_reward_negative_only_for_an_anima_reward_sampler(monkeypatch):
+    import server
+    p = server.GeneratePayload(reward_negative=True)
+    monkeypatch.setattr(server.ENGINE, "_loaded", engine.LoadedModel(name="Anima(x)", family="anima", native_res=1024,
+                                                                     model=None))
+    assert server._reward_kwargs(p, "cogent3_reward") == {"reward_negative": True}
+    assert server._reward_kwargs(p, "cogent3") == {}
+    assert server._reward_kwargs(server.GeneratePayload(), "cogent3_reward") == {}
+    monkeypatch.setattr(server.ENGINE, "_loaded", engine.LoadedModel(name="SDXL(x)", family="sdxl", native_res=1024,
+                                                                     model=None))
+    assert server._reward_kwargs(p, "cogent3_reward") == {}
 
 
 def test_engine_passes_the_reward_fn_to_secant_anneal_reward_too(monkeypatch):

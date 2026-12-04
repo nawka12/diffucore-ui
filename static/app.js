@@ -269,6 +269,7 @@ document.addEventListener('alpine:init', () => {
       slgScale: 0, slgLayers: '24', slgStart: 0, slgStop: 1,   // MOSS-Image and Anima: Skip Layer Guidance
       lowresOn: false, lowresSigma: 0.95,   // Anima: half-res backbone calls while σ >= lowresSigma
       lowresCal: false,   // Anima: half-res calls see a calibrated noise level
+      rewardNeg: false,   // Anima reward samplers: negative-prompt tags count against the pick
       fdgOn: false, fdgLow: 0.45,   // Anima: coarse CFG scale below σ 0.90 (frequency-decoupled guidance)
       forecastOn: false, forecastRatio: 0.15, forecastSigma: 0.75,   // share of steps below σ forecast instead of run
     },
@@ -525,6 +526,7 @@ document.addEventListener('alpine:init', () => {
     // Z-Image runs no negative-prompt pass at CFG 1 (Turbo's setting).
     get negativeUsed() { return this.modelType !== 'FLUX' && (!this.isZImage || this.form.cfg > 1); },
     get slgAvailable() { return this.isMoss || this.modelType === 'Anima'; },
+    get isRewardSampler() { return this.modelType === 'Anima' && this.form.sampler.endsWith('_reward'); },
     get lowresCalShown() {
       return this.modelType === 'Anima' && (this.form.lowresOn || ['secant_onset', 'cogent3_pump_onset', 'cogent3_reward',
         'secant_anneal_reward', 'cogent3_pump_onset_reward', 'cogent3_pump_rate_reward'].includes(this.form.sampler));
@@ -538,6 +540,7 @@ document.addEventListener('alpine:init', () => {
       if (anima && f.lowresOn) on.push('Half-res');
       if (this.lowresCalShown && f.lowresCal) on.push('Calibrated half-res');
       if (anima && f.fdgOn) on.push('Frequency guidance');
+      if (this.isRewardSampler && f.rewardNeg) on.push('Avoid negative tags');
       if (anima && f.teacacheOn) on.push('TeaCache');
       if (this.modelType === 'SD/SDXL' && f.deepcacheOn) on.push('DeepCache');
       if (f.forecastOn) on.push('EWMA');
@@ -1672,6 +1675,7 @@ document.addEventListener('alpine:init', () => {
         lowres_sigma: this.modelType === 'Anima' && this.form.lowresOn ? this.form.lowresSigma : 0,
         lowres_calibrated: this.modelType === 'Anima' && this.form.lowresCal,
         fdg_low: this.modelType === 'Anima' && this.form.fdgOn ? this.form.fdgLow : 1.0,
+        reward_negative: this.isRewardSampler && this.form.rewardNeg,
         forecast_ratio: this.form.forecastOn ? this.form.forecastRatio : 0,
         forecast_sigma: this.form.forecastSigma,
       };
@@ -2712,7 +2716,7 @@ document.addEventListener('alpine:init', () => {
                     'teacacheRule', 'teacacheFloor',
                     'deepcacheOn', 'deepcache', 'uncondSkip',
                     'slgScale', 'slgLayers', 'slgStart', 'slgStop', 'lowresOn', 'lowresSigma', 'lowresCal',
-                    'fdgOn', 'fdgLow', 'forecastOn', 'forecastRatio', 'forecastSigma'];
+                    'fdgOn', 'fdgLow', 'rewardNeg', 'forecastOn', 'forecastRatio', 'forecastSigma'];
       for (const k of keys) if (f[k] !== undefined) this.form[k] = f[k];
       // An Anima image without the key ran no uncond skip.
       if (f.uncondSkip === undefined && this.modelType === 'Anima') this.form.uncondSkip = '';

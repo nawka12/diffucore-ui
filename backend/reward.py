@@ -1,8 +1,10 @@
 """WD-tagger reward for the ``cogent3_reward`` samplers.
 
 The prompt's own danbooru tags are the target: an image scores the mean log
-probability the WD tagger gives them. The tagger is the one ``tagger.py`` loads
-(lazy, fp16, resident); only the tag table and a GPU preprocess live here.
+probability the WD tagger gives them. Optionally the negative prompt's tags count
+against it: each adds log(1 - p), so one clearly present item outweighs the prompt
+tags. The tagger is the one ``tagger.py`` loads (lazy, fp16, resident); only the tag
+table and a GPU preprocess live here.
 """
 
 from __future__ import annotations
@@ -77,22 +79,30 @@ def _vocab() -> Dict[str, int]:
     return {r[1]: i for i, r in enumerate(rows) if r[2] in ("0", "4")}
 
 
-def reward_fn_for(prompt: str) -> Optional[Callable[[torch.Tensor], torch.Tensor]]:
+def reward_fn_for(prompt: str, negative: str = "") -> Optional[Callable[[torch.Tensor], torch.Tensor]]:
     """Reward function for ``prompt`` (``images[B, 3, H, W]`` in [-1, 1] to ``Tensor[B]``,
-    higher is better), with the matched tags on ``.tags``; ``None`` when the prompt has too
-    few usable tags or ``timm`` is missing. The tagger loads only once there are enough."""
+    higher is better), with the matched tags on ``.tags`` and the penalized ``negative``
+    tags on ``.avoid``; ``None`` when the prompt has too few usable tags or ``timm`` is
+    missing. The tagger loads only once there are enough."""
     if not tagger_mod.timm_available():
         return None
     vocab = _vocab()
     tags = prompt_tags(prompt, vocab)
     if not has_enough_tags(tags):
         return None
+    avoid = [t for t in prompt_tags(negative, vocab) if t not in tags]
     model = tagger_mod.TAGGER.load()
-    idx = torch.tensor([vocab[t] for t in tags], device=next(model.parameters()).device)
+    device = next(model.parameters()).device
+    idx = torch.tensor([vocab[t] for t in tags], device=device)
+    neg_idx = torch.tensor([vocab[t] for t in avoid], device=device)
 
     def reward(images: torch.Tensor) -> torch.Tensor:
-        p = tag_probs(model, images)[:, idx]
-        return p.clamp(min=PROB_FLOOR, max=1.0).log().mean(dim=1)
+        p = tag_probs(model, images)
+        r = p[:, idx].clamp(min=PROB_FLOOR, max=1.0).log().mean(dim=1)
+        if avoid:
+            r = r + (1.0 - p[:, neg_idx]).clamp(min=PROB_FLOOR, max=1.0).log().sum(dim=1)
+        return r
 
     reward.tags = tags
+    reward.avoid = avoid
     return reward

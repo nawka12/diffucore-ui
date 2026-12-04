@@ -40,7 +40,7 @@ from engine import (ENGINE, SAMPLERS_SD, SAMPLERS_ANIMA, SAMPLERS_FLUX, SAMPLERS
                     SAMPLERS_ZIMAGE,
                     SCHEDULERS_SD, SCHEDULERS_ANIMA, SCHEDULERS_FLUX, SCHEDULERS_KREA2, SCHEDULERS_MOSS,
                     SCHEDULERS_ZIMAGE,
-                    SAMPLER_GROUPS, SCHEDULER_GROUPS, MOSS_UNCOND_SKIP)
+                    SAMPLER_GROUPS, SCHEDULER_GROUPS, MOSS_UNCOND_SKIP, REWARD_SAMPLERS)
 from utils import (
     OUTPUTS_DIR, MODELS_DIR, CHECKPOINTS_DIR, DIFFUSION_DIR, VAE_DIR, TE_DIR,
     detector_path, model_name_ok,
@@ -334,6 +334,8 @@ class SkipFields(ForecastFields):
     lowres_calibrated: bool = False
     # Anima frequency-decoupled guidance: coarse CFG scale below σ 0.90 (1 = off).
     fdg_low: float = Field(1.0, ge=0.0, le=1.0)
+    # Anima reward samplers: negative-prompt tags the tagger finds lower the pick's score.
+    reward_negative: bool = False
 
     @field_validator("uncond_skip_layers", "slg_layers")
     @classmethod
@@ -731,6 +733,14 @@ def _skip_kwargs(p: SkipFields, slg_scale: Optional[float] = None,
     return kwargs
 
 
+def _reward_kwargs(p: SkipFields, sampler: str) -> dict:
+    """The t2i reward option. The key appears only on a reward sampler, so any other
+    run keeps its metadata and base-image fingerprint."""
+    if p.reward_negative and ENGINE.loaded_family == "anima" and sampler in REWARD_SAMPLERS:
+        return {"reward_negative": True}
+    return {}
+
+
 def _forecast_kwargs(p: ForecastFields) -> dict:
     """The EWMA forecast options of any family. The keys appear only while the
     forecast is on, so an off run keeps its metadata and base-image fingerprint."""
@@ -838,7 +848,7 @@ def _run_generation(p: GeneratePayload, on_progress: Callable[[int, int], None],
             shift=float(p.shift), **common,
         )
         gen_fn = ENGINE.generate_t2i
-        gen_kwargs.update(_skip_kwargs(p), **_forecast_kwargs(p))
+        gen_kwargs.update(_skip_kwargs(p), **_forecast_kwargs(p), **_reward_kwargs(p, p.sampler))
 
     t0 = time.perf_counter()
     # Reuse the last base when only the post passes changed. Seed -1 asks for
@@ -1021,7 +1031,7 @@ def _run_xyz(p: XYZPayload, on_progress: Callable[..., None],
         kw = dict(kw)
         skip = _skip_kwargs(p, kw.pop("slg_scale", None), kw.pop("slg_layers", None))
         return {**kw, **_settings_knobs(kw["sampler"], kw["scheduler"], p.teacache), **skip,
-                **_forecast_kwargs(p)}
+                **_forecast_kwargs(p), **_reward_kwargs(p, kw["sampler"])}
 
     # A Checkpoint or Text Encoder axis leaves the last swept files loaded;
     # reload the user's.
