@@ -327,6 +327,9 @@ class SkipFields(ForecastFields):
     slg_scale: float = Field(0.0, ge=0.0, le=30.0)
     slg_start: float = Field(0.0, ge=0.0, le=1.0)
     slg_stop: float = Field(1.0, ge=0.0, le=1.0)
+    # Anima: the same window in σ, on while lo < σ <= hi. Both set = replaces the step window.
+    slg_sigma_lo: Optional[float] = Field(None, ge=0.0, le=1.0)
+    slg_sigma_hi: Optional[float] = Field(None, ge=0.0, le=1.0)
     # Anima half-res layout: backbone calls at σ >= this run on a 2x-downsampled
     # latent (0 = off).
     lowres_sigma: float = Field(0.0, ge=0.0, le=1.0)
@@ -350,6 +353,9 @@ class SkipFields(ForecastFields):
     def _slg_window_is_ordered(self):
         if self.slg_start > self.slg_stop:
             raise ValueError("slg_start must not exceed slg_stop")
+        lo, hi = self.slg_sigma_lo, self.slg_sigma_hi
+        if (lo is None) != (hi is None) or (lo is not None and lo >= hi):
+            raise ValueError("slg_sigma_lo must be below slg_sigma_hi, and both set")
         return self
 
 
@@ -516,6 +522,11 @@ class Settings(BaseModel):
     # skipped outside this fraction of the run. (0, 1) = off. Not FLUX.
     cfg_interval_start: float = Field(0.0, ge=0.0, lt=1.0)
     cfg_interval_end: float = Field(1.0, gt=0.0, le=1.0)
+    # "sigma": Anima uses this σ window (lo < σ <= hi) instead, which no scheduler or
+    # step count moves. Other families keep the step fractions.
+    cfg_interval_unit: Literal["steps", "sigma"] = "steps"
+    cfg_sigma_lo: float = Field(0.35, ge=0.0, lt=1.0)
+    cfg_sigma_hi: float = Field(0.993, gt=0.0, le=1.0)
     # TeaCache threshold multiplier for the uncond stream only (Anima). 1.0 = off.
     teacache_uncond_scale: float = Field(1.0, ge=1.0, le=4.0)
 
@@ -523,6 +534,8 @@ class Settings(BaseModel):
     def _cfg_interval_ordered(self):
         if self.cfg_interval_start >= self.cfg_interval_end:
             raise ValueError("cfg_interval_start must be < cfg_interval_end")
+        if self.cfg_sigma_lo >= self.cfg_sigma_hi:
+            raise ValueError("cfg_sigma_lo must be < cfg_sigma_hi")
         return self
     # "auto" tiles VAE decode only when it won't fit free VRAM (FLUX always tiles).
     vae_tiling: str = "auto"      # "auto" | "always"
@@ -675,9 +688,11 @@ def _base_fingerprint(gen_kwargs: dict, mode: str,
 
 # ── generation ──────────────────────────────────────────────────────
 
-def _settings_knobs(sampler: str, scheduler: str, teacache: float) -> dict:
+def _settings_knobs(sampler: str, scheduler: str, teacache: float, refine: bool = False) -> dict:
     """Settings-panel engine kwargs for this sampler/scheduler. Shared by plain
-    generations and every X/Y/Z cell so both sample the same thing."""
+    generations and every X/Y/Z cell so both sample the same thing. ``refine``: a
+    detailer or upscaler pass, which starts at a σ so low that the CFG σ window would
+    leave it nearly unguided, so it keeps the step interval."""
     knobs: dict = {}
     if sampler in ("cogent", "cogent3", "cogent3_pump", "cogent3_pump_rate", "cogent3_pump_onset",
                    "cogent3_reward", "cogent3_pump_onset_reward", "cogent3_pump_rate_reward"):
@@ -705,7 +720,11 @@ def _settings_knobs(sampler: str, scheduler: str, teacache: float) -> dict:
             knobs["rsi_gate"] = bool(SETTINGS["rsi_gate"])
 
     # FLUX is guidance-distilled and has no CFG pass. Non-default values only.
-    if ENGINE.loaded_family not in ("flux1", "flux2"):
+    if ENGINE.loaded_family == "anima" and SETTINGS["cfg_interval_unit"] == "sigma" and not refine:
+        window = (float(SETTINGS["cfg_sigma_lo"]), float(SETTINGS["cfg_sigma_hi"]))
+        if window != (0.0, 1.0):
+            knobs["cfg_sigmas"] = window
+    elif ENGINE.loaded_family not in ("flux1", "flux2"):
         ivl_start = float(SETTINGS["cfg_interval_start"])
         ivl_end = float(SETTINGS["cfg_interval_end"])
         if (ivl_start, ivl_end) != (0.0, 1.0) and ivl_start < ivl_end:
@@ -735,7 +754,10 @@ def _skip_kwargs(p: SkipFields, slg_scale: Optional[float] = None,
     slg_on = scale > 0 and bool(layers)
     if slg_on:
         kwargs.update(slg_layers=list(layers), slg_scale=float(scale))
-    if (moss or slg_on or uncond_skip) and (p.slg_start, p.slg_stop) != (0.0, 1.0):
+    if not moss and p.slg_sigma_lo is not None:
+        if (slg_on or uncond_skip) and (p.slg_sigma_lo, p.slg_sigma_hi) != (0.0, 1.0):
+            kwargs["slg_sigmas"] = (float(p.slg_sigma_lo), float(p.slg_sigma_hi))
+    elif (moss or slg_on or uncond_skip) and (p.slg_start, p.slg_stop) != (0.0, 1.0):
         kwargs.update(slg_start=float(p.slg_start), slg_stop=float(p.slg_stop))
     if not moss and p.lowres_sigma > 0:
         kwargs["lowres_sigma"] = float(p.lowres_sigma)
@@ -929,7 +951,7 @@ def _run_generation(p: GeneratePayload, on_progress: Callable[[int, int], None],
                 deepcache_interval=int(p.deepcache),
                 progress_callback=on_progress,
                 preview_callback=on_preview if p.preview else None,
-                **_settings_knobs(p.sampler, p.scheduler, p.upscale_teacache),
+                **_settings_knobs(p.sampler, p.scheduler, p.upscale_teacache, refine=True),
                 **_forecast_kwargs(p),
             )
             upscale_info = "  |  " + unote
@@ -971,7 +993,7 @@ def _run_generation(p: GeneratePayload, on_progress: Callable[[int, int], None],
                     deepcache_interval=int(p.deepcache),
                     progress_callback=on_progress,
                     preview_callback=on_preview if p.preview else None,
-                    **_settings_knobs(p.sampler, p.scheduler, detail_tc),
+                    **_settings_knobs(p.sampler, p.scheduler, detail_tc, refine=True),
                     **_forecast_kwargs(p),
                 )
                 notes.append(f"{dm.model}: {dnote.replace('Detailer: ', '')}")
@@ -2036,7 +2058,7 @@ async def api_upscale(p: UpscalePayload):
             raise RuntimeError("Load a model first")
         on_progress, on_preview = _make_callbacks(job)
         input_image = _decode_image(p.input_image)
-        knobs = _settings_knobs(p.sampler, p.scheduler, p.teacache)
+        knobs = _settings_knobs(p.sampler, p.scheduler, p.teacache, refine=True)
         image, unote = ENGINE.upscale(
             input_image,
             scale=float(p.scale), tile=int(p.tile),
@@ -2110,7 +2132,7 @@ async def api_detail(p: DetailPayload):
         # The detailer doesn't record the seed it picked, so resolve it here and
         # share it across stacked passes (reproducible from the metadata).
         seed = int(p.seed) if p.seed >= 0 else random.randrange(2 ** 32 - 1)
-        knobs = _settings_knobs(p.sampler, p.scheduler, p.teacache)
+        knobs = _settings_knobs(p.sampler, p.scheduler, p.teacache, refine=True)
         notes, applied = [], []
         for dm in active:
             # One failing detector must not lose the earlier passes' work.

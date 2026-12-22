@@ -267,6 +267,7 @@ document.addEventListener('alpine:init', () => {
       deepcacheOn: false, deepcache: 2,
       uncondSkip: '22',   // MOSS-Image and Anima: blocks the negative-prompt pass skips
       slgScale: 0, slgLayers: '24', slgStart: 0, slgStop: 1,   // MOSS-Image and Anima: Skip Layer Guidance
+      slgUnit: 'steps', slgSigmaLo: 0.555, slgSigmaHi: 0.88,   // Anima: the skip window as step fractions or as σ
       lowresOn: false, lowresSigma: 0.95,   // Anima: half-res backbone calls while σ >= lowresSigma
       lowresCal: false,   // Anima: half-res calls see a calibrated noise level
       rewardNeg: false,   // Anima reward samplers: negative-prompt tags count against the pick
@@ -367,7 +368,7 @@ document.addEventListener('alpine:init', () => {
     // ── settings panel (global, non-per-image knobs) ────────────
     settingsOpen: false,
     settingsTab: 'teacache',
-    settings: { curvature: 0.25, eta_max: 1.0, rsi_rate: 0.25, rsi_trust: 1.0, rsi_gate: true, gate_reduce: 'all', beta_alpha: 0.6, beta_beta: 0.6, lq_threshold: 0.025, cfg_interval_start: 0.0, cfg_interval_end: 1.0, teacache_uncond_scale: 1.0, vae_tiling: 'auto', metadata_format: 'a1111', gen_defaults: null, nsfw_blur: true, blur_min_rating: 'R', delete_skips_trash: false, enhancer_model: 'qwen3vl_4b_bf16.safetensors', enhancer_int8: false },
+    settings: { curvature: 0.25, eta_max: 1.0, rsi_rate: 0.25, rsi_trust: 1.0, rsi_gate: true, gate_reduce: 'all', beta_alpha: 0.6, beta_beta: 0.6, lq_threshold: 0.025, cfg_interval_start: 0.0, cfg_interval_end: 1.0, cfg_interval_unit: 'steps', cfg_sigma_lo: 0.35, cfg_sigma_hi: 0.993, teacache_uncond_scale: 1.0, vae_tiling: 'auto', metadata_format: 'a1111', gen_defaults: null, nsfw_blur: true, blur_min_rating: 'R', delete_skips_trash: false, enhancer_model: 'qwen3vl_4b_bf16.safetensors', enhancer_int8: false },
     teacacheStatus: { loaded: false, calibratable: false, family: null, coefficients: null },
     calibratingTea: false,
     taggerStatus: { available: false, loaded: false, rated: 0, total: 0 },
@@ -537,6 +538,7 @@ document.addEventListener('alpine:init', () => {
         'secant_anneal_reward', 'cogent3_pump_onset_reward', 'cogent3_pump_rate_reward',
         'secant_onset_reward'].includes(this.form.sampler));
     },
+    get slgBySigma() { return this.modelType === 'Anima' && this.form.slgUnit === 'sigma'; },
     // What the collapsed "Advanced" section has switched on, so nothing that
     // changes the image hides behind it unseen.
     get advActive() {
@@ -1674,12 +1676,15 @@ document.addEventListener('alpine:init', () => {
       if (this.slgAvailable) {
         slgLayers = this.parseSkipBlocks(this.form.slgLayers);
         if (slgLayers === null) { this.flash('SLG blocks: use block numbers like 24 or 24, 30'); return null; }
-        if (this.form.slgStart > this.form.slgStop) { this.flash('Skip window: start must not exceed stop'); return null; }
+        if (!this.slgBySigma && this.form.slgStart > this.form.slgStop) { this.flash('Skip window: start must not exceed stop'); return null; }
+        if (this.slgBySigma && !(Number.isFinite(this.form.slgSigmaLo) && this.form.slgSigmaLo < this.form.slgSigmaHi)) { this.flash('Skip window: "Down to σ" must be below "From σ"'); return null; }
       }
       return {
         uncond_skip_layers: uncondSkip,
         slg_layers: slgLayers, slg_scale: this.form.slgScale,
         slg_start: this.form.slgStart, slg_stop: this.form.slgStop,
+        slg_sigma_lo: this.slgBySigma ? this.form.slgSigmaLo : null,
+        slg_sigma_hi: this.slgBySigma ? this.form.slgSigmaHi : null,
         lowres_sigma: this.modelType === 'Anima' && this.form.lowresOn ? this.form.lowresSigma : 0,
         lowres_calibrated: this.modelType === 'Anima' && this.form.lowresCal,
         fdg_low: this.modelType === 'Anima' && this.form.fdgOn ? this.form.fdgLow : 1.0,
@@ -2028,9 +2033,9 @@ document.addEventListener('alpine:init', () => {
       const s = this.settings;
       const nums = [s.curvature, s.eta_max, s.rsi_rate, s.rsi_trust,
                     s.beta_alpha, s.beta_beta, s.lq_threshold,
-                    s.cfg_interval_start, s.cfg_interval_end];
+                    s.cfg_interval_start, s.cfg_interval_end, s.cfg_sigma_lo, s.cfg_sigma_hi];
       if (nums.some((n) => n == null || n === '' || Number.isNaN(n))) return;
-      if (s.cfg_interval_start >= s.cfg_interval_end) return;
+      if (s.cfg_interval_start >= s.cfg_interval_end || s.cfg_sigma_lo >= s.cfg_sigma_hi) return;
       this.saveSettings();
     },
     // Same guard for the TeaCache tab's lone number field.
@@ -2731,7 +2736,7 @@ document.addEventListener('alpine:init', () => {
                     'teacacheOn', 'teacache', 'teacacheCalibrated', 'teacacheForecast',
                     'teacacheRule', 'teacacheFloor',
                     'deepcacheOn', 'deepcache', 'uncondSkip',
-                    'slgScale', 'slgLayers', 'slgStart', 'slgStop', 'lowresOn', 'lowresSigma', 'lowresCal',
+                    'slgScale', 'slgLayers', 'slgStart', 'slgStop', 'slgUnit', 'slgSigmaLo', 'slgSigmaHi', 'lowresOn', 'lowresSigma', 'lowresCal',
                     'fdgOn', 'fdgLow', 'rewardNeg', 'rewardFast', 'forecastOn', 'forecastRatio', 'forecastSigma'];
       for (const k of keys) if (f[k] !== undefined) this.form[k] = f[k];
       // An Anima image without the key ran no uncond skip.

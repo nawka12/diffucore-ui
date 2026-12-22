@@ -1189,6 +1189,21 @@ pass is skipped entirely: each skipped step costs half as much.
 - Applies to Anima and SD/SDXL (t2i, img2img, inpaint) and composes with
   TeaCache. FLUX is guidance-distilled (no CFG pass), so it's unaffected. When
   active it's recorded in PNG metadata as `CFG interval: start-end`.
+- **By noise level (Anima).** A share of steps lands on different noise levels
+  for every scheduler and step count: `0.1 / 0.69` ends CFG at σ 0.392 on
+  `beta_mix` at 32 steps, 0.363 on `trifocal` at 32 and 0.331 on `trifocal`
+  at 30. Set **CFG interval by** to *noise level (σ)* to pin the window instead,
+  so comparing schedulers or step counts compares only that. The SLG skip window has the same switch (**Skip window by**, Advanced).
+  - A step is guided when it *starts* inside the window (above "down to σ", at
+    or below "from σ"), and it carries that guidance to the next stop. Put the
+    edges between two stops, not on one, or a rounding digit decides the step.
+    The prefilled values do that on `trifocal` at 32 steps: CFG 0.993 down to
+    0.35 guides 20 of them and SLG 0.88 down to 0.555 covers 7, the same steps as
+    `0.1 / 0.72` and `0.41 / 0.62`.
+  - img2img and inpaint use the same σ window. They start at a lower σ, so at a
+    low denoise it covers few of their steps or none. The detailer and the
+    upscaler always run at a low denoise, so they keep **CFG start / CFG end**.
+  - Recorded as `CFG sigma: low-high` and `SLG sigma: low-high`.
 
 ### Detailer (after generate)
 

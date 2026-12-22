@@ -487,3 +487,35 @@ def test_standalone_passes_use_the_forecast(stub, monkeypatch, form):
     want = (form.get("forecast_ratio"), form.get("forecast_sigma"))
     assert _forecast_of(stub.upscale_kwargs) == want
     assert _forecast_of(stub.detail_kwargs) == want
+
+
+# ── guidance windows given in sigma ─────────────────────────────────
+
+def _post_pass_kwargs(stub):
+    _run(prompt="a cat", seed=7, sampler="euler", **_POST_PASSES)
+    return stub.upscale_kwargs, stub.detail_kwargs
+
+
+def test_the_cfg_sigma_window_replaces_the_interval_on_anima_only(stub, monkeypatch):
+    for k, v in dict(cfg_interval_start=0.1, cfg_interval_end=0.75, cfg_interval_unit="sigma",
+                     cfg_sigma_lo=0.35, cfg_sigma_hi=0.993).items():
+        monkeypatch.setitem(server.SETTINGS, k, v)
+    interval = {"cfg_interval_start": 0.1, "cfg_interval_end": 0.75}
+
+    def window(family):
+        monkeypatch.setattr(stub, "loaded_family", family)
+        knobs = server._settings_knobs("euler", "beta_mix", 0.0)
+        return {k: v for k, v in knobs.items() if k.startswith("cfg_")}
+
+    assert window("anima") == {"cfg_sigmas": (0.35, 0.993)}
+    for kw in _post_pass_kwargs(stub):
+        assert {k: v for k, v in kw.items() if k in interval or k == "cfg_sigmas"} == interval
+    assert window("sdxl") == window("krea2") == interval
+    assert window("flux2") == {}
+    monkeypatch.setitem(server.SETTINGS, "cfg_interval_unit", "steps")
+    assert window("anima") == interval
+
+
+def test_settings_reject_a_reversed_sigma_window():
+    with pytest.raises(ValueError):
+        server.Settings(cfg_sigma_lo=0.9, cfg_sigma_hi=0.5)

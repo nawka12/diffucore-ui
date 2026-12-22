@@ -165,6 +165,11 @@ def _skip_layers_text(layers) -> str:
     return ", ".join(str(int(i)) for i in layers) or "none"
 
 
+def _window_text(window) -> str:
+    """A σ window ``(lo, hi)`` as "lo-hi"."""
+    return "{:g}-{:g}".format(*window)
+
+
 _ONSET_SAMPLERS = ("cogent3_pump_onset", "secant_onset", "cogent3_pump_onset_reward", "secant_onset_reward")
 _GATE_SAMPLERS = ("cogent", "cogent3", "cogent3_pump", "cogent3_pump_rate", "cogent3_pump_onset",
                   "cogent3_reward", "cogent3_pump_onset_reward", "cogent3_pump_rate_reward")
@@ -204,6 +209,8 @@ def format_metadata(gen_kwargs: dict, engine, detailer: dict | None = None,
     if "cfg_interval_start" in gen_kwargs:
         fields.append(f"CFG interval: {gen_kwargs['cfg_interval_start']}-"
                       f"{gen_kwargs.get('cfg_interval_end', 1.0)}")
+    if gen_kwargs.get("cfg_sigmas"):
+        fields.append(f"CFG sigma: {_window_text(gen_kwargs['cfg_sigmas'])}")
     if (gen_kwargs.get("sampler") in _GATE_SAMPLERS and "gate_reduce" in gen_kwargs):
         fields.append(f"Gate reduce: {gen_kwargs['gate_reduce']}")
     fields.append(f"Seed: {engine.last_seed if seed is None else seed}")
@@ -224,6 +231,8 @@ def format_metadata(gen_kwargs: dict, engine, detailer: dict | None = None,
     if "slg_start" in gen_kwargs:
         fields.append(f"SLG start: {gen_kwargs['slg_start']}")
         fields.append(f"SLG stop: {gen_kwargs['slg_stop']}")
+    if gen_kwargs.get("slg_sigmas"):
+        fields.append(f"SLG sigma: {_window_text(gen_kwargs['slg_sigmas'])}")
     if gen_kwargs.get("lowres_sigma", 0.0) > 0:
         fields.append(f"Half-res layout: {gen_kwargs['lowres_sigma']:.2f}")
     if _lowres_calibrated_runs(gen_kwargs):
@@ -349,6 +358,8 @@ def format_swarmui_metadata(gen_kwargs: dict, engine, detailer: dict | None = No
     if "slg_start" in gen_kwargs:
         extra["slg_start"] = gen_kwargs["slg_start"]
         extra["slg_stop"] = gen_kwargs["slg_stop"]
+    if gen_kwargs.get("slg_sigmas"):
+        extra["slg_sigma"] = _window_text(gen_kwargs["slg_sigmas"])
     if gen_kwargs.get("lowres_sigma", 0.0) > 0:
         extra["lowres_sigma"] = round(gen_kwargs["lowres_sigma"], 2)
     if _lowres_calibrated_runs(gen_kwargs):
@@ -373,6 +384,8 @@ def format_swarmui_metadata(gen_kwargs: dict, engine, detailer: dict | None = No
     if "cfg_interval_start" in gen_kwargs:
         extra["cfg_interval"] = (f"{gen_kwargs['cfg_interval_start']}-"
                                  f"{gen_kwargs.get('cfg_interval_end', 1.0)}")
+    if gen_kwargs.get("cfg_sigmas"):
+        extra["cfg_sigma"] = _window_text(gen_kwargs["cfg_sigmas"])
     if (gen_kwargs.get("sampler") in _GATE_SAMPLERS and "gate_reduce" in gen_kwargs):
         extra["gate_reduce"] = gen_kwargs["gate_reduce"]
     if gen_kwargs.get("teacache_thresh", 0):
@@ -672,6 +685,10 @@ def workspace_fields(meta: dict) -> dict:
     out["slgScale"] = float(meta.get("slg_scale", 0.0))
     out["slgStart"] = float(meta.get("slg_start", 0.0))
     out["slgStop"] = float(meta.get("slg_stop", 1.0))
+    lo, dash, hi = str(meta.get("slg_sigma", "")).partition("-")
+    out["slgUnit"] = "sigma" if dash else "steps"
+    if dash:
+        out["slgSigmaLo"], out["slgSigmaHi"] = float(lo), float(hi)
     if "slg_layers" in meta:
         out["slgLayers"] = str(meta["slg_layers"])
     # Absent means off; the A1111 key is the text label, SwarmUI's the extra field.

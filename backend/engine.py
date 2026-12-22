@@ -1687,6 +1687,13 @@ class Engine:
                 .point(lambda v: 255 if v >= 128 else 0))
         return Image.composite(resized, original, mask)
 
+    def _sigma_window_kwargs(self, **windows) -> dict:
+        """The CFG / SLG windows given in σ; empty when neither is. Anima only."""
+        windows = {k: v for k, v in windows.items() if v is not None}
+        if windows and self._loaded.family != MODEL_FAMILY_ANIMA:
+            raise RuntimeError("σ windows need an Anima model")
+        return windows
+
     def _reference_kwargs(self, image: "Image.Image | None", placement: str) -> dict:
         """Anima reference attention kwargs; empty without a reference."""
         if image is None:
@@ -1707,6 +1714,7 @@ class Engine:
         cfg_scale: float = 6.0,
         cfg_interval_start: float = 0.0,
         cfg_interval_end: float = 1.0,
+        cfg_sigmas: "tuple[float, float] | None" = None,
         sampler: str = "dpmpp_2m",
         scheduler: str = "karras",
         seed: int = -1,
@@ -1735,6 +1743,7 @@ class Engine:
         slg_scale: float = 0.0,
         slg_start: float = 0.0,
         slg_stop: float = 1.0,
+        slg_sigmas: "tuple[float, float] | None" = None,
         lowres_sigma: float = 0.0,
         lowres_calibrated: bool = False,
         fdg_low: float = 1.0,
@@ -1800,6 +1809,7 @@ class Engine:
         if forecast_ratio > 0:
             kwargs.update(forecast_ratio=forecast_ratio, forecast_sigma=forecast_sigma)
         kwargs.update(self._reference_kwargs(reference_image, reference_placement))
+        kwargs.update(self._sigma_window_kwargs(cfg_sigmas=cfg_sigmas, slg_sigmas=slg_sigmas))
         self._last_reward = ""
         self._last_rsi = ""
         reward_fn = (reward_fn_for(prompt, negative_prompt if reward_negative else "")
@@ -1879,6 +1889,7 @@ class Engine:
         cfg_scale: float = 6.0,
         cfg_interval_start: float = 0.0,
         cfg_interval_end: float = 1.0,
+        cfg_sigmas: "tuple[float, float] | None" = None,
         sampler: str = "dpmpp_2m",
         scheduler: str = "karras",
         seed: int = -1,
@@ -1908,6 +1919,7 @@ class Engine:
         slg_scale: float = 0.0,
         slg_start: float = 0.0,
         slg_stop: float = 1.0,
+        slg_sigmas: "tuple[float, float] | None" = None,
         lowres_sigma: float = 0.0,
         lowres_calibrated: bool = False,
         fdg_low: float = 1.0,
@@ -1970,6 +1982,7 @@ class Engine:
         if forecast_ratio > 0:
             gen_kwargs.update(forecast_ratio=forecast_ratio, forecast_sigma=forecast_sigma)
         gen_kwargs.update(self._reference_kwargs(reference_image, reference_placement))
+        gen_kwargs.update(self._sigma_window_kwargs(cfg_sigmas=cfg_sigmas, slg_sigmas=slg_sigmas))
         self._last_rsi = ""
         try:
             image, pipeline_info = gen(**gen_kwargs)
@@ -1998,6 +2011,7 @@ class Engine:
         cfg_scale: float = 6.0,
         cfg_interval_start: float = 0.0,
         cfg_interval_end: float = 1.0,
+        cfg_sigmas: "tuple[float, float] | None" = None,
         sampler: str = "dpmpp_2m",
         scheduler: str = "karras",
         seed: int = -1,
@@ -2027,6 +2041,7 @@ class Engine:
         slg_scale: float = 0.0,
         slg_start: float = 0.0,
         slg_stop: float = 1.0,
+        slg_sigmas: "tuple[float, float] | None" = None,
         lowres_sigma: float = 0.0,
         lowres_calibrated: bool = False,
         fdg_low: float = 1.0,
@@ -2090,6 +2105,7 @@ class Engine:
         if forecast_ratio > 0:
             gen_kwargs.update(forecast_ratio=forecast_ratio, forecast_sigma=forecast_sigma)
         gen_kwargs.update(self._reference_kwargs(reference_image, reference_placement))
+        gen_kwargs.update(self._sigma_window_kwargs(cfg_sigmas=cfg_sigmas, slg_sigmas=slg_sigmas))
         self._last_rsi = ""
         try:
             image, pipeline_info = gen(**gen_kwargs)

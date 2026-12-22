@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 import torch
 from fastapi.testclient import TestClient
+from PIL import Image
 
 import engine as engine_mod
 import metadata as md
@@ -548,6 +549,64 @@ def test_anima_run_generation_sends_slg_and_uncond_skip_only_when_on(monkeypatch
     assert run(uncond_skip_layers=[15, 16, 17]) == {"uncond_skip_layers": [15, 16, 17]}
     assert run(uncond_skip_layers=[16], slg_start=0.35, slg_stop=0.7) == {
         "uncond_skip_layers": [16], "slg_start": 0.35, "slg_stop": 0.7}
+
+
+def test_the_slg_sigma_window_replaces_the_step_window_on_anima_only(monkeypatch):
+    window = dict(slg_sigma_lo=0.555, slg_sigma_hi=0.88)
+    p = server.GeneratePayload(**_SLG, **window)
+    monkeypatch.setattr(ENGINE, "_loaded", _anima_loaded())
+    assert server._skip_kwargs(p) == {"slg_layers": [24, 30], "slg_scale": 3.0, "slg_sigmas": (0.555, 0.88)}
+    assert server._skip_kwargs(server.GeneratePayload(uncond_skip_layers=[16], **window)) == {
+        "uncond_skip_layers": [16], "slg_sigmas": (0.555, 0.88)}
+    assert server._skip_kwargs(server.GeneratePayload(**window)) == {}   # nothing to bound
+    monkeypatch.setattr(ENGINE, "_loaded", _moss())
+    p.uncond_skip_layers = [22]
+    assert server._skip_kwargs(p) == {"uncond_skip_layers": [22], **_SLG}
+    for bad in (dict(slg_sigma_lo=0.5), dict(slg_sigma_hi=0.5), dict(slg_sigma_lo=0.6, slg_sigma_hi=0.5)):
+        with pytest.raises(Exception):
+            server.GeneratePayload(**bad)
+
+
+def test_engine_sends_sigma_windows_to_every_anima_pipeline_and_refuses_them_elsewhere(monkeypatch):
+    seen = {}
+
+    class FakePipeline:
+        def __init__(self, model):
+            pass
+
+        def __call__(self, **kw):
+            seen.update(kw)
+            return Image.new("RGB", (64, 64)), SimpleNamespace(vae_decode_mode="full")
+
+    for name in ("TextToImage", "ImageToImage", "Inpaint"):
+        monkeypatch.setattr(engine_mod, name, FakePipeline)
+    eng = Engine(device="cpu")
+    windows = dict(cfg_sigmas=(0.35, 0.993), slg_sigmas=(0.555, 0.88))
+    calls = (lambda **k: eng.generate_t2i("p", **k),
+             lambda **k: eng.generate_i2i("p", Image.new("RGB", (64, 64)), width=64, height=64, **k),
+             lambda **k: eng.generate_inpaint("p", Image.new("RGB", (64, 64)), Image.new("L", (64, 64)),
+                                              width=64, height=64, **k))
+    for call in calls:
+        eng._loaded = _anima_loaded()
+        seen.clear()
+        call()
+        assert not set(windows) & set(seen)
+        call(**windows)
+        assert {k: seen[k] for k in windows} == windows
+        eng._loaded = _moss()
+        with pytest.raises(RuntimeError, match="Anima"):
+            call(**windows)
+
+
+@pytest.mark.parametrize("fmt", [md.format_metadata, md.format_swarmui_metadata])
+def test_metadata_records_and_restores_sigma_windows(fmt):
+    text = fmt({**_GEN, "slg_layers": [14], "slg_scale": 1.5, "slg_sigmas": (0.555, 0.88),
+                "cfg_sigmas": (0.35, 0.993)}, _Engine())
+    parsed = md.parse_metadata(text)
+    fields = md.workspace_fields(parsed)
+    assert (fields["slgUnit"], fields["slgSigmaLo"], fields["slgSigmaHi"]) == ("sigma", 0.555, 0.88)
+    assert parsed["cfg_sigma"] == "0.35-0.993"
+    assert md.workspace_fields(md.parse_metadata(fmt({**_GEN, **_SLG}, _Engine())))["slgUnit"] == "steps"
 
 
 @pytest.mark.parametrize("family, graphs, compiled, teacache, conflict", [

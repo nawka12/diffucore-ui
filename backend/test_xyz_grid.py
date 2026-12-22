@@ -131,7 +131,7 @@ def test_xyz_cells_match_plain_generation(monkeypatch):
     # Every panel knob off its engine default, so a dropped one shows up.
     for k, v in dict(gate_reduce="per_channel", eta_max=0.5, curvature=0.3,
                      beta_alpha=0.7, beta_beta=0.8, lq_threshold=0.05,
-                     cfg_interval_start=0.1, cfg_interval_end=0.75,
+                     cfg_interval_start=0.1, cfg_interval_end=0.75, cfg_interval_unit="steps",
                      teacache_uncond_scale=1.5).items():
         monkeypatch.setitem(server.SETTINGS, k, v)
 
@@ -234,6 +234,7 @@ def test_te_axis_needs_a_split_file_model(monkeypatch):
 @pytest.mark.parametrize("family, form", [
     ("anima", dict(slg_layers=[14], slg_start=0.1, slg_stop=0.8)),
     ("anima", dict(slg_layers=[14], uncond_skip_layers=[15, 16, 17], slg_start=0.35, slg_stop=0.7)),
+    ("anima", dict(slg_layers=[14], slg_sigma_lo=0.555, slg_sigma_hi=0.88)),
     ("moss_image", dict(slg_layers=[24], uncond_skip_layers=[22, 30],
                         slg_start=0.1, slg_stop=0.8)),
 ])

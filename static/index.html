@@ -458,14 +458,29 @@
               <input type="range" x-model.number="form.slgScale" min="0" max="10" step="0.1">
               <p class="sub">Skip Layer Guidance. 0 = off. Adds a model pass per step in the window.
                 <span x-show="isMoss">The reference has no tuned value.</span>
-                <span x-show="modelType==='Anima'">Try blocks 14, 18, 24 at 1.5 with window 0.6 to 0.8, or uncond skip 16 in that window at no extra cost.</span></p>
+                <span x-show="modelType==='Anima' && !slgBySigma">Try blocks 14, 18, 24 at 1.5 with window 0.6 to 0.8, or uncond skip 16 in that window at no extra cost.</span></p>
             </div>
             <label class="field" x-show="slgAvailable && (form.slgScale > 0 || sweepsAxis('SLG Scale')) && !sweepsAxis('SLG Blocks')"
                    title="Transformer blocks (0-based) the extra positive-prompt pass skips. MOSS-Image's 24 is its authors' usage example, not a tuned setting. On Anima, 14, 18, 24 at window 0.6 to 0.8 kept the composition and added the most detail across 9 seeds.">
               <span>SLG blocks <small>(block numbers; empty = off)</small></span>
               <input type="text" x-model="form.slgLayers" inputmode="numeric" :placeholder="isMoss ? '24' : '14'" autocomplete="off" spellcheck="false">
             </label>
-            <div class="detail-grid" x-show="slgAvailable" style="margin-bottom: 12px"
+            <label class="field" x-show="modelType==='Anima'"
+                   title="Share of steps moves in σ whenever the scheduler or step count changes. σ stays put.">
+              <span>Skip window by</span>
+              <select x-model="form.slgUnit">
+                <option value="steps">share of steps</option>
+                <option value="sigma">noise level (σ)</option>
+              </select>
+            </label>
+            <div class="detail-grid" x-show="slgBySigma" style="margin-bottom: 12px"
+                 title="Noise levels where SLG and the uncond skip are active. σ runs from 1 (pure noise) down to 0. Outside it the run uses normal CFG.">
+              <label class="field"><span>From σ</span>
+                <input type="number" x-model.number="form.slgSigmaHi" min="0" max="1" step="0.005"></label>
+              <label class="field"><span>Down to σ</span>
+                <input type="number" x-model.number="form.slgSigmaLo" min="0" max="1" step="0.005"></label>
+            </div>
+            <div class="detail-grid" x-show="slgAvailable && !slgBySigma" style="margin-bottom: 12px"
                  title="Fractions of the sampling run where SLG and the uncond skip are active. Outside it the run uses normal CFG. 0 / 1 = every step.">
               <label class="field"><span>Skip window start</span>
                 <input type="number" x-model.number="form.slgStart" min="0" max="1" step="0.05"></label>
@@ -1273,17 +1288,31 @@
                 <label class="field"><span>lq threshold</span>
                   <input type="number" step="0.005" min="0" max="1" x-model.number="settings.lq_threshold">
                   <span class="field-tag">linear_quadratic</span></label>
+                <label class="field"><span>CFG interval by</span>
+                  <select x-model="settings.cfg_interval_unit">
+                    <option value="steps">share of steps</option>
+                    <option value="sigma">noise level (σ)</option>
+                  </select>
+                  <span class="field-tag">guidance interval · Anima</span></label>
+                <label class="field" x-show="settings.cfg_interval_unit==='sigma'"><span>CFG from σ</span>
+                  <input type="number" step="0.001" min="0" max="1" x-model.number="settings.cfg_sigma_hi">
+                  <span class="field-tag">guidance interval · Anima</span></label>
+                <label class="field" x-show="settings.cfg_interval_unit==='sigma'"><span>CFG down to σ</span>
+                  <input type="number" step="0.01" min="0" max="1" x-model.number="settings.cfg_sigma_lo">
+                  <span class="field-tag">guidance interval · Anima</span></label>
                 <label class="field"><span>CFG start</span>
                   <input type="number" step="0.05" min="0" max="0.95" x-model.number="settings.cfg_interval_start">
-                  <span class="field-tag">guidance interval</span></label>
+                  <span class="field-tag" x-text="settings.cfg_interval_unit==='sigma' ? 'guidance interval · detailer, upscaler, other models' : 'guidance interval'"></span></label>
                 <label class="field"><span>CFG end</span>
                   <input type="number" step="0.05" min="0.05" max="1" x-model.number="settings.cfg_interval_end">
-                  <span class="field-tag">guidance interval</span></label>
+                  <span class="field-tag" x-text="settings.cfg_interval_unit==='sigma' ? 'guidance interval · detailer, upscaler, other models' : 'guidance interval'"></span></label>
               </div>
+              <p class="sub" x-show="settings.cfg_sigma_lo >= settings.cfg_sigma_hi"
+                 x-text="'CFG down to σ must be below CFG from σ. Changes save once the pair is valid.'"></p>
               <p class="sub" x-show="settings.cfg_interval_start >= settings.cfg_interval_end"
                  x-text="'CFG start must be below CFG end. Changes save once the pair is valid.'"></p>
-              <p class="set-foot">Guidance interval: apply CFG only between these fractions of the sampling
-                run. Outside the band the negative-prompt pass is skipped, saving a full model pass per
+              <p class="set-foot">Guidance interval: apply CFG only inside this part of the sampling
+                run. Outside it the negative-prompt pass is skipped, saving a full model pass per
                 skipped step. 0 / 1 = every step. Anima, Krea 2, MOSS-Image, Z-Image and SD/SDXL (FLUX has no CFG pass).</p>
               <p class="set-foot">Per-channel gives each latent channel its own measured coherence gate.
                 Global keeps the original single-gate path and remains the default; per-channel also applies
