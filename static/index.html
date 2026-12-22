@@ -1152,7 +1152,9 @@
           <div class="lb-head-btns">
             <button class="btn small" @click="lightbox.info=!lightbox.info"
                     x-text="lightbox.info ? 'Hide info' : 'Info'"></button>
-            <button class="btn small" @click="copyMeta()" x-show="selectedMeta"
+            <button class="btn small" @click="copyText(selectedFields.prompt, 'Prompt copied')"
+                    x-show="selectedFields?.prompt">Copy prompt</button>
+            <button class="btn small" @click="copyText(selectedMeta, 'Parameters copied')" x-show="selectedMeta"
                     title="Copy AUTO1111 parameters to clipboard">Copy params</button>
             <a class="btn small" x-show="selected" :href="selected ? selected.url : '#'"
                :download="selected ? selected.name : ''">Download</a>

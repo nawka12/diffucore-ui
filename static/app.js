@@ -2879,10 +2879,9 @@ document.addEventListener('alpine:init', () => {
       }, 2500);
     },
 
-    // Copy the lightbox's raw parameters string. navigator.clipboard needs a
-    // secure context, so plain-HTTP LAN clients fall back to execCommand.
-    async copyMeta() {
-      const text = this.selectedMeta;
+    // navigator.clipboard needs a secure context, so plain-HTTP LAN clients
+    // fall back to execCommand.
+    async copyText(text, done) {
       if (!text) return;
       try {
         if (navigator.clipboard && window.isSecureContext) {
@@ -2898,7 +2897,7 @@ document.addEventListener('alpine:init', () => {
           document.execCommand('copy');
           document.body.removeChild(ta);
         }
-        this.flash('Parameters copied');
+        this.flash(done);
       } catch (e) {
         this.flash('Could not copy: ' + e);
       }
