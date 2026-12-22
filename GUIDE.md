@@ -771,6 +771,24 @@ bugs, just how the model responds):
 
   **Status:** the mid-band fix is new; being judged in normal use.
 
+- **The `trifocal` scheduler** (Anima) gives each of the three stages of an
+  image its own step spacing. At 32 steps and shift 3 it puts 10 / 13 / 9 steps in Layout
+  (σ ≥ 0.95), Shapes (0.95 to 0.3) and Detail (below 0.3); `beta_mix` puts
+  6 / 18 / 8.
+  - **Layout** is densest at σ 1: 5 of its 10 steps start above σ 0.985 (3 on
+    `beta_mix`), and the first one goes from σ 1 to 0.997.
+  - **Shapes** crowds both ends of its band and spreads out in the middle. Two
+    of its steps then split the two widest gaps, near σ 0.80 and 0.72, where
+    prints and about half the fine detail settle.
+  - **Detail** stays even down to σ 0.249, then gets denser up to the last stop
+    (0.003).
+
+  Steps is the real step count, and it needs at least 9. Like `beta_mix`, the
+  `shift` slider moves its stops.
+
+  **Status:** new. It came out of by-eye rounds against ten other designs, which
+  were dropped.
+
 - **`stork2`** (STORK-2, ICLR 2026, arXiv:2505.24210, clean-room) is a
   deterministic multistep solver built from a stabilized Runge–Kutta–Gegenbauer
   stage cascade driven by Taylor-extrapolated "virtual" stage velocities, still

@@ -167,7 +167,8 @@ SCHEDULERS_SD = ["karras", "exponential", "polyexponential", "kl_optimal",
 SCHEDULERS_ANIMA = ["flow", "flow_dyn", "oss", "sgm_uniform", "simple",
                     "normal", "infinity", "infinity_htds", "kl_optimal",
                     "linear_quadratic", "smoothstep", "beta", "beta_mix",
-                    "pump_dual", "pump_taper", "secant_tilt", "relay_tilt"]
+                    "pump_dual", "pump_taper", "secant_tilt", "relay_tilt",
+                    "trifocal"]
 SCHEDULERS_FLUX = ["flux", "flux2", "flow", "sgm_uniform", "simple", "normal",
                    "infinity", "infinity_htds", "kl_optimal", "linear_quadratic"]
 # "krea2" is the checkpoint's own shift; the shift slider only applies to "flow".
@@ -212,6 +213,7 @@ SCHEDULER_GROUPS = {
     "Infinity": ["infinity", "infinity_htds"],
     "Diffucore": ["smoothstep", "beta_mix", "pump_dual", "pump_taper", "secant_tilt",
                   "relay_tilt"],
+    "Scheduler Lab": ["trifocal"],
 }
 
 # Calibrated OSS schedules: one JSON of descending sigmas per
