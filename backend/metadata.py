@@ -235,6 +235,8 @@ def format_metadata(gen_kwargs: dict, engine, detailer: dict | None = None,
         fields.append(f"Forecast sigma: {gen_kwargs['forecast_sigma']:g}")
     if gen_kwargs.get("reward"):
         fields.append(f"Reward: {_quote(gen_kwargs['reward'])}")
+    if gen_kwargs.get("rsi"):
+        fields.append(f"RSI: {_quote(gen_kwargs['rsi'])}")
     if lora_hashes:
         # Forge always quotes this map, even with one entry, and Civitai expects it.
         fields.append(f"Lora hashes: {json.dumps(', '.join(lora_hashes), ensure_ascii=False)}")
@@ -358,6 +360,8 @@ def format_swarmui_metadata(gen_kwargs: dict, engine, detailer: dict | None = No
         extra["forecast_sigma"] = gen_kwargs["forecast_sigma"]
     if gen_kwargs.get("reward"):
         extra["reward"] = gen_kwargs["reward"]
+    if gen_kwargs.get("rsi"):
+        extra["rsi"] = gen_kwargs["rsi"]
     if "strength" in gen_kwargs:
         extra["denoising_strength"] = gen_kwargs["strength"]
     if gen_kwargs.get("reference_images"):

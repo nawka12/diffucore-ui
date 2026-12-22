@@ -308,6 +308,7 @@ def generate_xyz_grid(
     z_search = str(z_vals[0]) if z_type == "Prompt S/R" else ""
 
     info_parts = []
+    rsi_parts: list[str] = []
     t_start = time.perf_counter()
     last_loras: list | None = None   # LoRA set currently fused (None = untouched)
 
@@ -393,6 +394,12 @@ def generate_xyz_grid(
                         if load_error is not None:
                             raise load_error
                         img, _ = ENGINE.generate_t2i(**kwargs)
+                        rsi_note = getattr(ENGINE, "last_rsi", "")
+                        if rsi_note:
+                            kwargs["rsi"] = rsi_note   # the cell's PNG metadata, as in Generate
+                            cell = " / ".join(_label(v) for t, v in (
+                                (x_type, x_val), (y_type, y_val), (z_type, z_val)) if t != "None")
+                            rsi_parts.append(f"{cell} {rsi_note}".strip())
                         if save_callback is not None:
                             save_callback(img, kwargs)
                     except Exception as e:
@@ -452,6 +459,8 @@ def generate_xyz_grid(
             f"= {total_cells} images "
             f"({elapsed:.1f}s, ~{elapsed / total_cells:.1f}s/img)"
         )
+        if rsi_parts:
+            info_parts.append("RSI: " + ", ".join(rsi_parts))
         return grid_images, " | ".join(info_parts)
 
     finally:

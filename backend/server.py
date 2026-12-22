@@ -506,6 +506,9 @@ class Settings(BaseModel):
     # Anima-only sampler/scheduler knobs.
     curvature: float = 0.25       # secant / secant_anneal x0 extrapolation strength
     eta_max: float = 1.0          # ancestral noise of the anneal / cogent samplers
+    rsi_rate: float = Field(0.25, ge=0.0, le=1.0)   # RSI online gain EMA rate
+    rsi_trust: float = Field(1.0, ge=0.0)           # RSI correction clamp (±)
+    rsi_gate: bool = True                          # RSI coherence gate
     beta_alpha: float = 0.6       # beta scheduler: low-t (σ→0) density
     beta_beta: float = 0.6        # beta scheduler: high-t (σ→1) density
     lq_threshold: float = 0.025   # linear_quadratic knee
@@ -641,7 +644,7 @@ MAX_REFERENCE_IMAGES = 4
 # The upscaler and detailer don't change the base image, so re-running with only
 # those re-tuned reuses the last base. One slot, touched only by the worker
 # thread, so no lock.
-_BASE_CACHE: "dict[str, tuple[Image.Image, str, str]]" = {}   # image, info, reward note
+_BASE_CACHE: "dict[str, tuple[Image.Image, str, str, str]]" = {}   # image, info, reward note, rsi note
 
 
 def _fingerprint_value(v):
@@ -696,6 +699,10 @@ def _settings_knobs(sampler: str, scheduler: str, teacache: float) -> dict:
             knobs["beta_beta"] = float(SETTINGS["beta_beta"])
         if scheduler == "linear_quadratic":
             knobs["lq_threshold"] = float(SETTINGS["lq_threshold"])
+        if sampler == "rsi" and ENGINE.loaded_family == "anima":
+            knobs["rsi_rate"] = float(SETTINGS["rsi_rate"])
+            knobs["rsi_trust"] = float(SETTINGS["rsi_trust"])
+            knobs["rsi_gate"] = bool(SETTINGS["rsi_gate"])
 
     # FLUX is guidance-distilled and has no CFG pass. Non-default values only.
     if ENGINE.loaded_family not in ("flux1", "flux2"):
@@ -881,19 +888,23 @@ def _run_generation(p: GeneratePayload, on_progress: Callable[[int, int], None],
     cached = _BASE_CACHE.get(fp) if fp else None
     # Copies in and out: a post_generate extension may draw on its image.
     if cached is not None:
-        base, info, reward_note = cached
+        base, info, reward_note, rsi_note = cached
         image, seed = base.copy(), int(p.seed)
     else:
         image, info = gen_fn(**gen_kwargs)
         seed = ENGINE.last_seed
         reward_note = getattr(ENGINE, "last_reward", "") if p.mode == "t2i" else ""
+        rsi_note = (getattr(ENGINE, "last_rsi", "")
+                    if p.mode in ("t2i", "i2i", "inpaint") else "")
         if fp is None and seed >= 0:
             fp = _base_fingerprint({**gen_kwargs, "seed": seed}, p.mode, loras)
         if fp is not None:
             _BASE_CACHE.clear()
-            _BASE_CACHE[fp] = (image.copy(), info, reward_note)
+            _BASE_CACHE[fp] = (image.copy(), info, reward_note, rsi_note)
     if reward_note:
         gen_kwargs["reward"] = reward_note
+    if rsi_note:
+        gen_kwargs["rsi"] = rsi_note
 
     # Upscale first so the detailer refines at the final resolution.
     upscale_info = ""

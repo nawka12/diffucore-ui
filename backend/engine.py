@@ -155,7 +155,7 @@ SAMPLERS_ZIMAGE = SAMPLERS_ANIMA
 # layout band, which no other family has.
 SAMPLERS_ANIMA = SAMPLERS_ANIMA + ["cogent3_pump_onset", "secant_onset", "cogent3_reward",
                                   "secant_anneal_reward", "cogent3_pump_onset_reward", "cogent3_pump_rate_reward",
-                                  "secant_onset_reward"]
+                                  "secant_onset_reward", "rsi"]
 
 SCHEDULERS_SD = ["karras", "exponential", "polyexponential", "kl_optimal",
                  "align_your_steps", "sgm_uniform", "simple", "normal",
@@ -202,7 +202,7 @@ SAMPLER_GROUPS = {
     "Diffucore": ["cogent", "cogent3", "cogent3_reward", "cogent3_pump",
                   "cogent3_pump_rate", "cogent3_pump_rate_reward", "cogent3_pump_onset",
                   "cogent3_pump_onset_reward", "secant", "secant_anneal", "secant_anneal_reward",
-                  "secant_onset", "secant_onset_reward", "euler_ancestral_anneal"],
+                  "secant_onset", "secant_onset_reward", "euler_ancestral_anneal", "rsi"],
 }
 SCHEDULER_GROUPS = {
     "Model default": ["flow", "flow_dyn", "flux", "flux2", "krea2", "moss", "zimage", "oss"],
@@ -381,6 +381,14 @@ class LoadedModel:
     temp_lora_msg: str = "No LoRAs"
 
 
+
+def _rsi_note(rsi: "dict | None") -> str:
+    """Format a pipeline's RSI stats for the info line and PNG metadata."""
+    if not rsi:
+        return ""
+    return f"c={float(rsi['c_min']):.2f}..{float(rsi['c_max']):.2f}"
+
+
 class Engine:
     # X/Y/Z Checkpoint-axis LRU cache of swept models, kept off-GPU. Only fully
     # resident (offload=False, the UI's "none") non-FLUX models qualify; any
@@ -404,6 +412,7 @@ class Engine:
         self._attention = "sdpa"
         self._last_seed: int = -1
         self._last_reward: str = ""
+        self._last_rsi: str = ""
         self._last_upscale_seed: int = -1
         self._weights_epoch: int = 0
         self._anima_defaults_applied: bool = False
@@ -461,6 +470,11 @@ class Engine:
     def last_reward(self) -> str:
         """The last t2i run's reward pick ("k=6, pick=3, tags=..."); empty when it had none."""
         return self._last_reward
+
+    @property
+    def last_rsi(self) -> str:
+        """The last run's RSI gain stats ("c=-0.18..0.42"); empty when it had none."""
+        return self._last_rsi
 
     @property
     def last_upscale_seed(self) -> int:
@@ -1697,6 +1711,9 @@ class Engine:
         shift: float = 1.0,
         curvature: float = 0.25,
         eta_max: float = 1.0,
+        rsi_rate: float = 0.25,
+        rsi_trust: float = 1.0,
+        rsi_gate: bool = True,
         gate_reduce: str = "all",
         beta_alpha: float = 0.6,
         beta_beta: float = 0.6,
@@ -1755,6 +1772,7 @@ class Engine:
             teacache_sigma_floor=teacache_sigma_floor,
             deepcache_interval=deepcache_interval,
             curvature=curvature, eta_max=eta_max, gate_reduce=gate_reduce,
+            rsi_rate=rsi_rate, rsi_trust=rsi_trust, rsi_gate=rsi_gate,
             beta_alpha=beta_alpha,
             beta_beta=beta_beta, lq_threshold=lq_threshold,
             bm_weight=bm_weight, bm_alpha1=bm_alpha1, bm_beta1=bm_beta1,
@@ -1781,6 +1799,7 @@ class Engine:
             kwargs.update(forecast_ratio=forecast_ratio, forecast_sigma=forecast_sigma)
         kwargs.update(self._reference_kwargs(reference_image, reference_placement))
         self._last_reward = ""
+        self._last_rsi = ""
         reward_fn = (reward_fn_for(prompt, negative_prompt if reward_negative else "")
                      if self._loaded.family == MODEL_FAMILY_ANIMA and sampler in REWARD_SAMPLERS else None)
         if reward_fn is not None:
@@ -1801,6 +1820,10 @@ class Engine:
             if getattr(reward_fn, "avoid", None):
                 self._last_reward += f", avoid={', '.join(reward_fn.avoid)}"
             info += f" | Reward: {self._last_reward}"
+        rsi = getattr(pipeline_info, "rsi", None)
+        if rsi:
+            self._last_rsi = _rsi_note(rsi)
+            info += f" | RSI: {self._last_rsi}"
         return image, info
 
     def generate_edit(
@@ -1861,6 +1884,9 @@ class Engine:
         height: int | None = None,
         curvature: float = 0.25,
         eta_max: float = 1.0,
+        rsi_rate: float = 0.25,
+        rsi_trust: float = 1.0,
+        rsi_gate: bool = True,
         gate_reduce: str = "all",
         beta_alpha: float = 0.6,
         beta_beta: float = 0.6,
@@ -1921,6 +1947,7 @@ class Engine:
             teacache_sigma_floor=teacache_sigma_floor,
             deepcache_interval=deepcache_interval,
             curvature=curvature, eta_max=eta_max, gate_reduce=gate_reduce,
+            rsi_rate=rsi_rate, rsi_trust=rsi_trust, rsi_gate=rsi_gate,
             beta_alpha=beta_alpha,
             beta_beta=beta_beta, lq_threshold=lq_threshold,
             bm_weight=bm_weight, bm_alpha1=bm_alpha1, bm_beta1=bm_beta1,
@@ -1941,6 +1968,7 @@ class Engine:
         if forecast_ratio > 0:
             gen_kwargs.update(forecast_ratio=forecast_ratio, forecast_sigma=forecast_sigma)
         gen_kwargs.update(self._reference_kwargs(reference_image, reference_placement))
+        self._last_rsi = ""
         try:
             image, pipeline_info = gen(**gen_kwargs)
         finally:
@@ -1951,6 +1979,10 @@ class Engine:
         info = f"Seed: {seed} | strength={strength} | {steps} steps{grid} | VAE: {pipeline_info.vae_decode_mode}"
         if reference_image is not None:
             info += f" | Reference: {reference_placement}"
+        rsi = getattr(pipeline_info, "rsi", None)
+        if rsi:
+            self._last_rsi = _rsi_note(rsi)
+            info += f" | RSI: {self._last_rsi}"
         return image, info
 
     def generate_inpaint(
@@ -1971,6 +2003,9 @@ class Engine:
         height: int | None = None,
         curvature: float = 0.25,
         eta_max: float = 1.0,
+        rsi_rate: float = 0.25,
+        rsi_trust: float = 1.0,
+        rsi_gate: bool = True,
         gate_reduce: str = "all",
         beta_alpha: float = 0.6,
         beta_beta: float = 0.6,
@@ -2032,6 +2067,7 @@ class Engine:
             teacache_sigma_floor=teacache_sigma_floor,
             deepcache_interval=deepcache_interval,
             curvature=curvature, eta_max=eta_max, gate_reduce=gate_reduce,
+            rsi_rate=rsi_rate, rsi_trust=rsi_trust, rsi_gate=rsi_gate,
             beta_alpha=beta_alpha,
             beta_beta=beta_beta, lq_threshold=lq_threshold,
             bm_weight=bm_weight, bm_alpha1=bm_alpha1, bm_beta1=bm_beta1,
@@ -2052,6 +2088,7 @@ class Engine:
         if forecast_ratio > 0:
             gen_kwargs.update(forecast_ratio=forecast_ratio, forecast_sigma=forecast_sigma)
         gen_kwargs.update(self._reference_kwargs(reference_image, reference_placement))
+        self._last_rsi = ""
         try:
             image, pipeline_info = gen(**gen_kwargs)
         finally:
@@ -2062,6 +2099,10 @@ class Engine:
         info = f"Seed: {seed} | inpainted | {steps} steps{grid} | VAE: {pipeline_info.vae_decode_mode}"
         if reference_image is not None:
             info += f" | Reference: {reference_placement}"
+        rsi = getattr(pipeline_info, "rsi", None)
+        if rsi:
+            self._last_rsi = _rsi_note(rsi)
+            info += f" | RSI: {self._last_rsi}"
         return image, info
 
     # ── detailer (ADetailer-style region refinement) ───────────────
@@ -2083,6 +2124,9 @@ class Engine:
         scheduler: str = "karras",
         curvature: float = 0.25,
         eta_max: float = 1.0,
+        rsi_rate: float = 0.25,
+        rsi_trust: float = 1.0,
+        rsi_gate: bool = True,
         gate_reduce: str = "all",
         beta_alpha: float = 0.6,
         beta_beta: float = 0.6,
@@ -2163,6 +2207,7 @@ class Engine:
                     cfg_interval_end=cfg_interval_end, sampler=sampler,
                     scheduler=scheduler, seed=base_seed + i,
                     curvature=curvature, eta_max=eta_max, gate_reduce=gate_reduce,
+                    rsi_rate=rsi_rate, rsi_trust=rsi_trust, rsi_gate=rsi_gate,
                     beta_alpha=beta_alpha, beta_beta=beta_beta,
                     lq_threshold=lq_threshold,
                     teacache_thresh=teacache_thresh, teacache_coefficients=tc_coeffs,
@@ -2204,6 +2249,9 @@ class Engine:
         scheduler: str = "karras",
         curvature: float = 0.25,
         eta_max: float = 1.0,
+        rsi_rate: float = 0.25,
+        rsi_trust: float = 1.0,
+        rsi_gate: bool = True,
         gate_reduce: str = "all",
         beta_alpha: float = 0.6,
         beta_beta: float = 0.6,
@@ -2289,6 +2337,7 @@ class Engine:
                     cfg_interval_end=cfg_interval_end, sampler=sampler,
                     scheduler=scheduler, seed=base_seed + i,
                     curvature=curvature, eta_max=eta_max, gate_reduce=gate_reduce,
+                    rsi_rate=rsi_rate, rsi_trust=rsi_trust, rsi_gate=rsi_gate,
                     beta_alpha=beta_alpha, beta_beta=beta_beta,
                     lq_threshold=lq_threshold,
                     width=gen_w, height=gen_h,

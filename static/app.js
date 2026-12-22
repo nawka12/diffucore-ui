@@ -367,7 +367,7 @@ document.addEventListener('alpine:init', () => {
     // ── settings panel (global, non-per-image knobs) ────────────
     settingsOpen: false,
     settingsTab: 'teacache',
-    settings: { curvature: 0.25, eta_max: 1.0, gate_reduce: 'all', beta_alpha: 0.6, beta_beta: 0.6, lq_threshold: 0.025, cfg_interval_start: 0.0, cfg_interval_end: 1.0, teacache_uncond_scale: 1.0, vae_tiling: 'auto', metadata_format: 'a1111', gen_defaults: null, nsfw_blur: true, blur_min_rating: 'R', delete_skips_trash: false, enhancer_model: 'qwen3vl_4b_bf16.safetensors', enhancer_int8: false },
+    settings: { curvature: 0.25, eta_max: 1.0, rsi_rate: 0.25, rsi_trust: 1.0, rsi_gate: true, gate_reduce: 'all', beta_alpha: 0.6, beta_beta: 0.6, lq_threshold: 0.025, cfg_interval_start: 0.0, cfg_interval_end: 1.0, teacache_uncond_scale: 1.0, vae_tiling: 'auto', metadata_format: 'a1111', gen_defaults: null, nsfw_blur: true, blur_min_rating: 'R', delete_skips_trash: false, enhancer_model: 'qwen3vl_4b_bf16.safetensors', enhancer_int8: false },
     teacacheStatus: { loaded: false, calibratable: false, family: null, coefficients: null },
     calibratingTea: false,
     taggerStatus: { available: false, loaded: false, rated: 0, total: 0 },
@@ -2026,8 +2026,9 @@ document.addEventListener('alpine:init', () => {
     // rejects, so a two-field edit commits once instead of toasting per blur.
     saveSamplerSettings() {
       const s = this.settings;
-      const nums = [s.curvature, s.eta_max, s.beta_alpha, s.beta_beta,
-                    s.lq_threshold, s.cfg_interval_start, s.cfg_interval_end];
+      const nums = [s.curvature, s.eta_max, s.rsi_rate, s.rsi_trust,
+                    s.beta_alpha, s.beta_beta, s.lq_threshold,
+                    s.cfg_interval_start, s.cfg_interval_end];
       if (nums.some((n) => n == null || n === '' || Number.isNaN(n))) return;
       if (s.cfg_interval_start >= s.cfg_interval_end) return;
       this.saveSettings();

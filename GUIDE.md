@@ -541,6 +541,28 @@ bugs, just how the model responds):
   coherent dress and arms. Treat it as a checkpoint/step-dependent option, not
   a universal upgrade.
 
+- **`rsi` (Recursive Self-Improvement, Anima only)** is a deterministic,
+  self-tuning 2M multistep solver with no visible refinement loop: one model
+  evaluation per step, no reward model or tagger, and no half-res pass. It uses
+  the same flow-aware exponential integrator in half-logSNR λ-space as
+  `dpmpp_2m`, with a second-order correction whose coefficient is measured
+  online: `c = clamp(g · c_lin(h) · psi, −rsi_trust, rsi_trust)`. The gain
+  `g` starts at 1.0 and is EMA-learned per image from the realized x0 slopes
+  (`g ← (1−rsi_rate)·g + rsi_rate·g_obs`, skipping near-zero slopes) and never
+  goes below 0; the first step has no history and takes the plain base step. So
+  do the steps where CFG or SLG switches on or off, or frequency guidance takes
+  over: x0 jumps there, which is not a trend to extrapolate or learn from.
+  `rsi_gate` applies the coherence gate `psi` to the correction; with
+  `rsi_rate=0` and `rsi_gate=False` it reduces to the fixed 2M flow core. On the
+  default deterministic path (`eta_max=0`) output is bit-reproducible for a seed. Its
+  three knobs live in **Settings → Sampler & scheduler defaults**:
+  `rsi_rate` (default 0.25, online gain EMA), `rsi_trust` (1.0, clamp ±), and
+  `rsi_gate` (on). Use **24+ steps**, where the measured correction has room
+  to work. The info line and PNG metadata report the corrected-step range as
+  `RSI: c=c_min..c_max`; `info` also carries `c_min`, `c_max`, `c_mean`, `g`
+  and the corrected-step count (`steps`). Offline benchmarked; real-image A/B
+  pending.
+
 - **`cogent3_pump`** is `cogent3` plus a **high-σ coherence pump**, the one
   mechanism `infinity_aether` actually owes its coarse-structure strength to,
   isolated from the band-pass stack it ships with and given a hard low-σ
