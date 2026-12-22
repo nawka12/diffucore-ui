@@ -201,6 +201,24 @@ def test_secant_anneal_reward_gets_the_secant_knobs_not_the_cogent_gate():
         assert {"curvature", "eta_max"} <= set(knobs)
 
 
+def test_secant_onset_reward_is_anima_only_right_after_secant_onset_with_its_knobs():
+    import server
+    from unittest import mock
+    from diffucore.pipelines._anima import _ANIMA_SAMPLERS, _FLOW_AWARE_SAMPLERS
+    from diffucore.sampling import get_sampler
+    name = "secant_onset_reward"
+    assert name in engine.SAMPLERS_ANIMA and name in engine.REWARD_SAMPLERS
+    for other in (engine.SAMPLERS_SD, engine.SAMPLERS_FLUX, engine.SAMPLERS_FLOW):
+        assert name not in other
+    group = engine.SAMPLER_GROUPS["Diffucore"]
+    assert group[group.index("secant_onset") + 1] == name and "secant_anneal_reward_k3" not in group
+    assert get_sampler(name).keywords["k"] == 6
+    assert name in _ANIMA_SAMPLERS and name in _FLOW_AWARE_SAMPLERS
+    assert name in md._ONSET_SAMPLERS
+    with mock.patch.object(server.ENGINE, "_loaded", mock.Mock(family="anima")):
+        assert server._settings_knobs(name, "flow", 0.0) == server._settings_knobs("secant_onset", "flow", 0.0)
+
+
 def test_registry_knows_secant_anneal_reward():
     from diffucore.pipelines._anima import _ANIMA_SAMPLERS, _FLOW_AWARE_SAMPLERS
     from diffucore.sampling import get_sampler
@@ -337,6 +355,41 @@ def test_server_sends_reward_negative_only_for_an_anima_reward_sampler(monkeypat
     assert server._reward_kwargs(p, "cogent3_reward") == {}
 
 
+def test_engine_asks_for_the_fast_read_only_when_asked_and_notes_it(monkeypatch):
+    eng, seen = _anima_engine(monkeypatch, pick=1)
+    eng.generate_t2i("a long prompt", sampler="cogent3_reward", scheduler="flow", steps=8)
+    assert "reward_evals" not in seen and eng.last_reward == "k=6, pick=1, tags=smile, window, indoors"
+    _, info = eng.generate_t2i("a long prompt", sampler="cogent3_reward", scheduler="flow", steps=8,
+                               reward_fast_read=True)
+    assert seen["reward_evals"] == 3
+    assert eng.last_reward == "k=6, read=3, pick=1, tags=smile, window, indoors"
+    assert "Reward: k=6, read=3, pick=1, tags=smile, window, indoors" in info
+    # no reward pick (too few tags): no lookahead option, no note
+    eng.generate_t2i("hat", sampler="cogent3_reward", scheduler="flow", steps=8, reward_fast_read=True)
+    assert "reward_evals" not in seen and "reward_fn" not in seen and eng.last_reward == ""
+
+
+def test_restoring_an_image_turns_fast_reward_read_on_only_if_it_ran():
+    on = md.workspace_fields({"sampler": "cogent3_reward", "reward": "k=6, read=3, pick=1, tags=a, b, c, avoid=hat"})
+    off = md.workspace_fields({"sampler": "cogent3_reward", "reward": "k=6, pick=1, tags=a, b, c, avoid=hat"})
+    assert on["rewardFast"] is True and on["rewardNeg"] is True
+    assert off["rewardFast"] is False and off["rewardNeg"] is True
+
+
+def test_server_sends_reward_fast_read_only_for_an_anima_reward_sampler(monkeypatch):
+    import server
+    monkeypatch.setattr(server.ENGINE, "_loaded", engine.LoadedModel(name="Anima(x)", family="anima", native_res=1024,
+                                                                     model=None))
+    p = server.GeneratePayload(reward_fast_read=True)
+    assert server._reward_kwargs(p, "secant_onset_reward") == {"reward_fast_read": True}
+    assert server._reward_kwargs(server.GeneratePayload(reward_fast_read=True, reward_negative=True),
+                                 "cogent3_reward") == {"reward_negative": True, "reward_fast_read": True}
+    assert server._reward_kwargs(p, "secant_onset") == {}
+    monkeypatch.setattr(server.ENGINE, "_loaded", engine.LoadedModel(name="SDXL(x)", family="sdxl", native_res=1024,
+                                                                     model=None))
+    assert server._reward_kwargs(p, "cogent3_reward") == {}
+
+
 def test_engine_passes_the_reward_fn_to_secant_anneal_reward_too(monkeypatch):
     eng, seen = _anima_engine(monkeypatch, pick=4)
     _, info = eng.generate_t2i("a long prompt", sampler="secant_anneal_reward", scheduler="flow", steps=8)
@@ -384,10 +437,10 @@ def test_engine_passes_the_reward_fn_to_pump_onset_reward(monkeypatch):
 
 
 def test_metadata_for_pump_onset_reward_has_the_gate_reward_and_calibration_lines():
-    gen = {**_BASE, "sampler": "cogent3_pump_onset_reward", "reward": "k=3, pick=2, tags=a, b, c",
+    gen = {**_BASE, "sampler": "cogent3_pump_onset_reward", "reward": "k=6, pick=2, tags=a, b, c",
            "lowres_calibrated": True}
     text = md.format_metadata(gen, _Eng())
-    assert "Gate reduce: per_channel" in text and 'Reward: "k=3, pick=2, tags=a, b, c"' in text
+    assert "Gate reduce: per_channel" in text and 'Reward: "k=6, pick=2, tags=a, b, c"' in text
     assert "Half-res calibration: on" in md.format_metadata({k: v for k, v in gen.items() if k != "reward"}, _Eng())
     assert md.parse_metadata(text)["sampler"] == "cogent3_pump_onset_reward"
 

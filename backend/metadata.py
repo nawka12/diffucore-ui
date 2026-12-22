@@ -165,7 +165,7 @@ def _skip_layers_text(layers) -> str:
     return ", ".join(str(int(i)) for i in layers) or "none"
 
 
-_ONSET_SAMPLERS = ("cogent3_pump_onset", "secant_onset", "cogent3_pump_onset_reward")
+_ONSET_SAMPLERS = ("cogent3_pump_onset", "secant_onset", "cogent3_pump_onset_reward", "secant_onset_reward")
 _GATE_SAMPLERS = ("cogent", "cogent3", "cogent3_pump", "cogent3_pump_rate", "cogent3_pump_onset",
                   "cogent3_reward", "cogent3_pump_onset_reward", "cogent3_pump_rate_reward")
 
@@ -699,6 +699,8 @@ def workspace_fields(meta: dict) -> dict:
         out["forecastSigma"] = min(max(fc_sigma, 0.05), 1.0)
     # The reward note lists the penalized negative tags only when the penalty ran.
     out["rewardNeg"] = "avoid=" in str(meta.get("reward", ""))
+    # ... and "read=" only when the fast read ran.
+    out["rewardFast"] = "read=" in str(meta.get("reward", ""))
     detailer = extract_detailer(meta)
     if detailer:
         out["detailer"] = detailer

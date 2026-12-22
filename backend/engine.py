@@ -84,6 +84,9 @@ from diffucore.sampling.samplers import REWARD_SAMPLERS
 from utils import checkpoint_path, lora_path, diffusion_model_path, vae_path, te_path
 from reward import reward_fn_for
 
+# Lookahead model calls per reward particle with "Fast reward read" on (the pipeline default is 6).
+REWARD_FAST_READ_EVALS = 3
+
 
 LORA_PROMPT_RE = re.compile(r"<lora:([^:]+):([^>]+)>")
 
@@ -151,7 +154,8 @@ SAMPLERS_ZIMAGE = SAMPLERS_ANIMA
 # Rebinds after the lists above took the old one: the onset sampler needs Anima's half-res
 # layout band, which no other family has.
 SAMPLERS_ANIMA = SAMPLERS_ANIMA + ["cogent3_pump_onset", "secant_onset", "cogent3_reward",
-                                  "secant_anneal_reward", "cogent3_pump_onset_reward", "cogent3_pump_rate_reward"]
+                                  "secant_anneal_reward", "cogent3_pump_onset_reward", "cogent3_pump_rate_reward",
+                                  "secant_onset_reward"]
 
 SCHEDULERS_SD = ["karras", "exponential", "polyexponential", "kl_optimal",
                  "align_your_steps", "sgm_uniform", "simple", "normal",
@@ -198,7 +202,7 @@ SAMPLER_GROUPS = {
     "Diffucore": ["cogent", "cogent3", "cogent3_reward", "cogent3_pump",
                   "cogent3_pump_rate", "cogent3_pump_rate_reward", "cogent3_pump_onset",
                   "cogent3_pump_onset_reward", "secant", "secant_anneal", "secant_anneal_reward",
-                  "secant_onset", "euler_ancestral_anneal"],
+                  "secant_onset", "secant_onset_reward", "euler_ancestral_anneal"],
 }
 SCHEDULER_GROUPS = {
     "Model default": ["flow", "flow_dyn", "flux", "flux2", "krea2", "moss", "zimage", "oss"],
@@ -1718,6 +1722,7 @@ class Engine:
         forecast_ratio: float = 0.0,
         forecast_sigma: float = 0.75,
         reward_negative: bool = False,
+        reward_fast_read: bool = False,
         reference_image: "Image.Image | None" = None,
         reference_placement: str = "side",
         progress_callback: Callable[[int, int], None] | None = None,
@@ -1780,6 +1785,8 @@ class Engine:
                      if self._loaded.family == MODEL_FAMILY_ANIMA and sampler in REWARD_SAMPLERS else None)
         if reward_fn is not None:
             kwargs["reward_fn"] = reward_fn
+            if reward_fast_read:
+                kwargs["reward_evals"] = REWARD_FAST_READ_EVALS
         try:
             image, pipeline_info = gen(**kwargs)
         finally:
@@ -1789,7 +1796,8 @@ class Engine:
             info += f" | Reference: {reference_placement}"
         r = getattr(pipeline_info, "reward", None)
         if r:
-            self._last_reward = f"k={r['k']}, pick={r['pick']}, tags={', '.join(reward_fn.tags)}"
+            read = f"read={REWARD_FAST_READ_EVALS}, " if reward_fast_read else ""
+            self._last_reward = f"k={r['k']}, {read}pick={r['pick']}, tags={', '.join(reward_fn.tags)}"
             if getattr(reward_fn, "avoid", None):
                 self._last_reward += f", avoid={', '.join(reward_fn.avoid)}"
             info += f" | Reward: {self._last_reward}"

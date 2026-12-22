@@ -662,10 +662,14 @@ bugs, just how the model responds):
   best-of-6 layout pick as `cogent3_reward` (same scoring and limits; without
   enough prompt tags it is plain `secant_anneal`).
 
-- **`cogent3_pump_onset_reward` (Anima only)** is `cogent3_pump_onset` with a
-  best-of-3 layout pick (fewer particles than `cogent3_reward`, to stay near 2x
-  the plain sampler's time; same scoring and limits, plain `cogent3_pump_onset`
-  without enough prompt tags).
+- **`cogent3_pump_onset_reward` (Anima only)** is `cogent3_pump_onset` with the
+  same best-of-6 layout pick as `cogent3_reward` (same scoring and limits; plain
+  `cogent3_pump_onset` without enough prompt tags).
+
+- **`secant_onset_reward` (Anima only)** is `secant_onset` with the same
+  best-of-6 layout pick as `secant_anneal_reward` (same scoring and limits;
+  plain `secant_onset` without enough prompt tags). Its layout band takes twice
+  the steps, so each particle costs a bit more than in `secant_anneal_reward`.
 
 - **`cogent3_pump_rate_reward` (Anima only)** is `cogent3_pump_rate` with the
   same best-of-6 layout pick as `cogent3_reward` (same scoring and limits; plain
@@ -679,6 +683,12 @@ bugs, just how the model responds):
   saved runs, items that were in 34% of the plain picks were in 5% with the
   penalty, for a small loss in prompt-tag score. Off by default; the metadata
   lists the penalized tags after `avoid=`.
+
+- **Fast reward read (Anima reward samplers).** Each particle's lookahead to the
+  finished image takes 3 model calls instead of 6. On 16 saved runs it picked as
+  well as the 6-call read and was about 3.6 s faster per image (k=6, 1024×1536,
+  RTX 2060). The preview comes out a little different, so some seeds pick a
+  different particle. Off by default; the metadata shows `read=3`.
 
 - **The `secant_tilt` scheduler** is built for `secant_anneal` and replaces
   `beta_mix` as its pairing. It came from measuring where AnimaFranken v1.3

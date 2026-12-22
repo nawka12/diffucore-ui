@@ -336,6 +336,8 @@ class SkipFields(ForecastFields):
     fdg_low: float = Field(1.0, ge=0.0, le=1.0)
     # Anima reward samplers: negative-prompt tags the tagger finds lower the pick's score.
     reward_negative: bool = False
+    # Anima reward samplers: 3-call lookahead per particle instead of 6.
+    reward_fast_read: bool = False
 
     @field_validator("uncond_skip_layers", "slg_layers")
     @classmethod
@@ -681,12 +683,13 @@ def _settings_knobs(sampler: str, scheduler: str, teacache: float) -> dict:
     # Anima, Krea 2, MOSS-Image and Z-Image. Inject just the knobs the sampler/scheduler
     # consumes, so the metadata carries no unused keys.
     if ENGINE.loaded_family in ("anima", "krea2", "moss_image", "z_image"):
-        if sampler in ("secant", "secant_anneal", "secant_onset", "secant_anneal_reward"):
+        if sampler in ("secant", "secant_anneal", "secant_onset", "secant_anneal_reward",
+                       "secant_onset_reward"):
             knobs["curvature"] = float(SETTINGS["curvature"])
         if sampler in ("secant_anneal", "secant_onset", "euler_ancestral_anneal", "cogent", "cogent3",
                        "cogent3_pump", "cogent3_pump_rate", "cogent3_pump_onset",
                        "cogent3_reward", "secant_anneal_reward", "cogent3_pump_onset_reward",
-                       "cogent3_pump_rate_reward"):
+                       "cogent3_pump_rate_reward", "secant_onset_reward"):
             knobs["eta_max"] = float(SETTINGS["eta_max"])
         if scheduler == "beta":
             knobs["beta_alpha"] = float(SETTINGS["beta_alpha"])
@@ -737,11 +740,16 @@ def _skip_kwargs(p: SkipFields, slg_scale: Optional[float] = None,
 
 
 def _reward_kwargs(p: SkipFields, sampler: str) -> dict:
-    """The t2i reward option. The key appears only on a reward sampler, so any other
-    run keeps its metadata and base-image fingerprint."""
-    if p.reward_negative and ENGINE.loaded_family == "anima" and sampler in REWARD_SAMPLERS:
-        return {"reward_negative": True}
-    return {}
+    """The t2i reward options. A key appears only while its option is on and only on a
+    reward sampler, so any other run keeps its metadata and base-image fingerprint."""
+    if ENGINE.loaded_family != "anima" or sampler not in REWARD_SAMPLERS:
+        return {}
+    out = {}
+    if p.reward_negative:
+        out["reward_negative"] = True
+    if p.reward_fast_read:
+        out["reward_fast_read"] = True
+    return out
 
 
 def _reference_kwargs(p: GeneratePayload) -> dict:
