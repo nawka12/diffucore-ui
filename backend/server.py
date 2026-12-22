@@ -373,6 +373,9 @@ class GeneratePayload(SkipFields):
     input_image: Optional[str] = None   # base64 / data-URL
     mask_image: Optional[str] = None
     reference_images: List[str] = []    # edit mode (FLUX.2): base64 / data-URLs
+    # Anima reference attention (t2i / i2i / inpaint): base64 / data-URL, None = off
+    reference_image: Optional[str] = None
+    reference_placement: Literal["side", "frame"] = "side"
     preview: bool = True
     blur_check: bool = False             # the page will blur this result: rate it even if gallery blur is off
 
@@ -741,6 +744,17 @@ def _reward_kwargs(p: SkipFields, sampler: str) -> dict:
     return {}
 
 
+def _reference_kwargs(p: GeneratePayload) -> dict:
+    """Anima reference attention. The keys appear only with a reference, so a run
+    without one keeps its metadata and base-image fingerprint."""
+    if not p.reference_image:
+        return {}
+    if ENGINE.loaded_family != "anima":
+        raise RuntimeError("A reference image needs an Anima model")
+    return {"reference_image": _decode_image(p.reference_image),
+            "reference_placement": p.reference_placement}
+
+
 def _forecast_kwargs(p: ForecastFields) -> dict:
     """The EWMA forecast options of any family. The keys appear only while the
     forecast is on, so an off run keeps its metadata and base-image fingerprint."""
@@ -811,7 +825,7 @@ def _run_generation(p: GeneratePayload, on_progress: Callable[[int, int], None],
             width=int(p.width), height=int(p.height),
             strength=float(p.strength), **common,
         )
-        gen_kwargs.update(_skip_kwargs(p), **_forecast_kwargs(p))
+        gen_kwargs.update(_skip_kwargs(p), **_forecast_kwargs(p), **_reference_kwargs(p))
         gen_fn = ENGINE.generate_i2i
     elif p.mode == "inpaint":
         if not p.input_image or not p.mask_image:
@@ -822,7 +836,7 @@ def _run_generation(p: GeneratePayload, on_progress: Callable[[int, int], None],
             width=int(p.width), height=int(p.height),
             strength=float(p.strength), **common,
         )
-        gen_kwargs.update(_skip_kwargs(p), **_forecast_kwargs(p))
+        gen_kwargs.update(_skip_kwargs(p), **_forecast_kwargs(p), **_reference_kwargs(p))
         gen_fn = ENGINE.generate_inpaint
     elif p.mode == "edit":
         if ENGINE.loaded_family != "flux2":
@@ -848,7 +862,8 @@ def _run_generation(p: GeneratePayload, on_progress: Callable[[int, int], None],
             shift=float(p.shift), **common,
         )
         gen_fn = ENGINE.generate_t2i
-        gen_kwargs.update(_skip_kwargs(p), **_forecast_kwargs(p), **_reward_kwargs(p, p.sampler))
+        gen_kwargs.update(_skip_kwargs(p), **_forecast_kwargs(p), **_reward_kwargs(p, p.sampler),
+                          **_reference_kwargs(p))
 
     t0 = time.perf_counter()
     # Reuse the last base when only the post passes changed. Seed -1 asks for

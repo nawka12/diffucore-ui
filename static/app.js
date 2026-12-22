@@ -272,6 +272,7 @@ document.addEventListener('alpine:init', () => {
       rewardNeg: false,   // Anima reward samplers: negative-prompt tags count against the pick
       fdgOn: false, fdgLow: 0.45,   // Anima: coarse CFG scale below σ 0.90 (frequency-decoupled guidance)
       forecastOn: false, forecastRatio: 0.15, forecastSigma: 0.75,   // share of steps below σ forecast instead of run
+      refPlacement: 'side',   // Anima reference image: 'side' keeps the prompt's scene, 'frame' copies the picture
     },
     // >1 submits N jobs: seed+i with a pinned seed, a fresh random with -1.
     batchCount: 1,
@@ -281,6 +282,7 @@ document.addEventListener('alpine:init', () => {
 
     inputImage: null,
     maskImage: null,
+    refAttnImage: null,   // Anima reference image (data URL), any mode but Edit
     dragKey: null,
     maskBrush: 40,
     maskTool: 'brush',   // brush | eraser | rect
@@ -527,6 +529,7 @@ document.addEventListener('alpine:init', () => {
     // Z-Image runs no negative-prompt pass at CFG 1 (Turbo's setting).
     get negativeUsed() { return this.modelType !== 'FLUX' && (!this.isZImage || this.form.cfg > 1); },
     get slgAvailable() { return this.isMoss || this.modelType === 'Anima'; },
+    get refAttnShown() { return this.modelType === 'Anima' && this.mode !== 'edit'; },
     get isRewardSampler() { return this.modelType === 'Anima' && this.form.sampler.endsWith('_reward'); },
     get lowresCalShown() {
       return this.modelType === 'Anima' && (this.form.lowresOn || ['secant_onset', 'cogent3_pump_onset', 'cogent3_reward',
@@ -545,6 +548,7 @@ document.addEventListener('alpine:init', () => {
       if (anima && f.teacacheOn) on.push('TeaCache');
       if (this.modelType === 'SD/SDXL' && f.deepcacheOn) on.push('DeepCache');
       if (f.forecastOn) on.push('EWMA');
+      if (this.refAttnShown && this.refAttnImage) on.push('Reference');
       return on;
     },
     // Qwen3 / Qwen3-VL text-encoder files the Anima Enhance can run (no Qwen3.5).
@@ -1691,6 +1695,10 @@ document.addEventListener('alpine:init', () => {
         this.flash('SLG is incompatible with TeaCache: set the SLG scale to 0 or disable TeaCache');
         return;
       }
+      if (this.refAttnShown && this.refAttnImage && this.form.teacacheOn) {
+        this.flash('The reference image is incompatible with TeaCache: clear it or disable TeaCache');
+        return;
+      }
       if (this.mode === 'i2i' && !this.inputImage) { this.flash('Provide an input image'); return; }
       if (this.mode === 'edit' && !this.refImages.length) { this.flash('Add a reference image'); return; }
       if (this.mode === 'inpaint') {
@@ -1738,6 +1746,8 @@ document.addEventListener('alpine:init', () => {
           input_image: this.mode === 'i2i' || this.mode === 'inpaint' ? this.inputImage : null,
           mask_image: this.mode === 'inpaint' ? this.maskImage : null,
           reference_images: this.mode === 'edit' ? this.refImages : [],
+          reference_image: this.refAttnShown ? this.refAttnImage : null,
+          reference_placement: this.form.refPlacement,
           preview: this.preview,
           blur_check: this.blurOn,
           detail_enabled: this.detail.enabled,

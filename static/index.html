@@ -586,6 +586,31 @@
                 <input type="range" x-model.number="form.forecastSigma" min="0.3" max="0.95" step="0.05">
               </div>
             </div>
+            <div class="field" x-show="refAttnShown">
+              <span>Reference image <small>optional</small></span>
+              <div class="drop" :class="{dragging: dragKey==='refattn', compact: !refAttnImage}"
+                   @click="$refs.refAttnFile.click()"
+                   tabindex="0" role="button" aria-label="Upload reference image"
+                   title="About 1.4x slower. Not with TeaCache."
+                   @keydown.enter="$refs.refAttnFile.click()" @keydown.space.prevent="$refs.refAttnFile.click()"
+                   @dragover.prevent="dragKey='refattn'" @dragleave="dragKey=null"
+                   @drop.prevent="onDrop($event,'refAttnImage')">
+                <template x-if="refAttnImage"><img :src="refAttnImage" alt="reference"></template>
+                <template x-if="!refAttnImage"><span>Drop a character, outfit or logo to copy</span></template>
+              </div>
+              <input type="file" accept="image/*" x-ref="refAttnFile" class="hidden" @change="onFile($event,'refAttnImage')">
+              <div class="ref-attn-row" x-show="refAttnImage">
+                <div class="seg" role="radiogroup" aria-label="Reference placement" @keydown="navGroup($event)">
+                  <button role="radio" :aria-checked="form.refPlacement==='side'" :tabindex="form.refPlacement==='side' ? 0 : -1"
+                          :class="{active: form.refPlacement==='side'}" @click="form.refPlacement='side'">Side</button>
+                  <button role="radio" :aria-checked="form.refPlacement==='frame'" :tabindex="form.refPlacement==='frame' ? 0 : -1"
+                          :class="{active: form.refPlacement==='frame'}" @click="form.refPlacement='frame'">Frame</button>
+                </div>
+                <button class="btn small" @click="refAttnImage=null; $refs.refAttnFile.value=''">Clear</button>
+              </div>
+              <p class="sub" x-show="refAttnImage"
+                 x-text="form.refPlacement==='side' ? 'Copies details; keeps your scene.' : 'Copies the pose and framing; your prompt sets the rest.'"></p>
+            </div>
           </details>
         </fieldset>
 

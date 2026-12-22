@@ -1667,6 +1667,16 @@ class Engine:
                 .point(lambda v: 255 if v >= 128 else 0))
         return Image.composite(resized, original, mask)
 
+    def _reference_kwargs(self, image: "Image.Image | None", placement: str) -> dict:
+        """Anima reference attention kwargs; empty without a reference."""
+        if image is None:
+            return {}
+        if self._loaded.family != MODEL_FAMILY_ANIMA:
+            raise RuntimeError("A reference image needs an Anima model")
+        if placement not in ("side", "frame"):
+            raise RuntimeError(f"Reference placement must be 'side' or 'frame', got {placement!r}")
+        return {"reference_image": image, "reference_placement": placement}
+
     def generate_t2i(
         self,
         prompt: str,
@@ -1708,6 +1718,8 @@ class Engine:
         forecast_ratio: float = 0.0,
         forecast_sigma: float = 0.75,
         reward_negative: bool = False,
+        reference_image: "Image.Image | None" = None,
+        reference_placement: str = "side",
         progress_callback: Callable[[int, int], None] | None = None,
         preview_callback: Callable[[Image.Image], None] | None = None,
     ) -> Tuple[Image.Image, str]:
@@ -1762,6 +1774,7 @@ class Engine:
             kwargs["fdg_low"] = fdg_low
         if forecast_ratio > 0:
             kwargs.update(forecast_ratio=forecast_ratio, forecast_sigma=forecast_sigma)
+        kwargs.update(self._reference_kwargs(reference_image, reference_placement))
         self._last_reward = ""
         reward_fn = (reward_fn_for(prompt, negative_prompt if reward_negative else "")
                      if self._loaded.family == MODEL_FAMILY_ANIMA and sampler in REWARD_SAMPLERS else None)
@@ -1772,6 +1785,8 @@ class Engine:
         finally:
             self._reclaim_memory()
         info = f"Seed: {seed} | {width}x{height} | {steps} steps | VAE: {pipeline_info.vae_decode_mode}"
+        if reference_image is not None:
+            info += f" | Reference: {reference_placement}"
         r = getattr(pipeline_info, "reward", None)
         if r:
             self._last_reward = f"k={r['k']}, pick={r['pick']}, tags={', '.join(reward_fn.tags)}"
@@ -1862,6 +1877,8 @@ class Engine:
         fdg_low: float = 1.0,
         forecast_ratio: float = 0.0,
         forecast_sigma: float = 0.75,
+        reference_image: "Image.Image | None" = None,
+        reference_placement: str = "side",
         progress_callback: Callable[[int, int], None] | None = None,
         preview_callback: Callable[[Image.Image], None] | None = None,
     ) -> Tuple[Image.Image, str]:
@@ -1915,6 +1932,7 @@ class Engine:
             gen_kwargs["fdg_low"] = fdg_low
         if forecast_ratio > 0:
             gen_kwargs.update(forecast_ratio=forecast_ratio, forecast_sigma=forecast_sigma)
+        gen_kwargs.update(self._reference_kwargs(reference_image, reference_placement))
         try:
             image, pipeline_info = gen(**gen_kwargs)
         finally:
@@ -1923,6 +1941,8 @@ class Engine:
             image = image.resize((width, height), Image.LANCZOS)
         grid = f" | grid {gen_w}×{gen_h}" if snapped else ""
         info = f"Seed: {seed} | strength={strength} | {steps} steps{grid} | VAE: {pipeline_info.vae_decode_mode}"
+        if reference_image is not None:
+            info += f" | Reference: {reference_placement}"
         return image, info
 
     def generate_inpaint(
@@ -1967,6 +1987,8 @@ class Engine:
         fdg_low: float = 1.0,
         forecast_ratio: float = 0.0,
         forecast_sigma: float = 0.75,
+        reference_image: "Image.Image | None" = None,
+        reference_placement: str = "side",
         progress_callback: Callable[[int, int], None] | None = None,
         preview_callback: Callable[[Image.Image], None] | None = None,
     ) -> Tuple[Image.Image, str]:
@@ -2021,6 +2043,7 @@ class Engine:
             gen_kwargs["fdg_low"] = fdg_low
         if forecast_ratio > 0:
             gen_kwargs.update(forecast_ratio=forecast_ratio, forecast_sigma=forecast_sigma)
+        gen_kwargs.update(self._reference_kwargs(reference_image, reference_placement))
         try:
             image, pipeline_info = gen(**gen_kwargs)
         finally:
@@ -2029,6 +2052,8 @@ class Engine:
             image = self._fit_inpaint(image, input_image, mask_image, width, height)
         grid = f" | grid {gen_w}×{gen_h}" if snapped else ""
         info = f"Seed: {seed} | inpainted | {steps} steps{grid} | VAE: {pipeline_info.vae_decode_mode}"
+        if reference_image is not None:
+            info += f" | Reference: {reference_placement}"
         return image, info
 
     # ── detailer (ADetailer-style region refinement) ───────────────

@@ -242,6 +242,8 @@ def format_metadata(gen_kwargs: dict, engine, detailer: dict | None = None,
         fields.append(f"Denoising strength: {gen_kwargs['strength']}")
     if gen_kwargs.get("reference_images"):
         fields.append(f"Edit references: {len(gen_kwargs['reference_images'])}")
+    if gen_kwargs.get("reference_image") is not None:
+        fields.append(f"Reference attention: {gen_kwargs.get('reference_placement', 'side')}")
     if "shift" in gen_kwargs:
         fields.append(f"Shift: {gen_kwargs['shift']}")
     if gen_kwargs.get("teacache_thresh", 0):
@@ -360,6 +362,8 @@ def format_swarmui_metadata(gen_kwargs: dict, engine, detailer: dict | None = No
         extra["denoising_strength"] = gen_kwargs["strength"]
     if gen_kwargs.get("reference_images"):
         extra["edit_references"] = len(gen_kwargs["reference_images"])
+    if gen_kwargs.get("reference_image") is not None:
+        extra["reference_attention"] = gen_kwargs.get("reference_placement", "side")
     if "shift" in gen_kwargs:
         extra["shift"] = gen_kwargs["shift"]
     if "cfg_interval_start" in gen_kwargs:

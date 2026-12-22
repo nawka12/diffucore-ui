@@ -80,6 +80,18 @@ network/share flags, architecture, and status.
     8 of 32). Above 0.15 there, forecast steps run back to back (all 8 from 0.25
     up) and fine detail (irises, hair strands) smears.
 - **Frequency guidance (Anima)** splits the CFG push into coarse shapes and fine detail (Sadat et al. 2025, FDG). Below σ 0.90 the coarse part gets "coarse CFG ×" times your CFG scale while fine detail keeps the full scale; above σ 0.90, where the layout is decided, guidance is unchanged. At CFG 7 the paper's SD3 setting is about 0.45 (3 coarse / 7 fine), aimed at less over-saturation and more detail. No extra model calls.
+- **Reference image (Anima)**: under Advanced, drop one picture of a character, outfit or logo
+  and the model copies its details without a LoRA (training-free reference
+  attention). Each step the DiT also attends to the reference, noised to that
+  step's level. **Side** places it next to the image and copies details (an
+  outfit, a print) while keeping your prompt's scene; draw the item about as big
+  as it will be in the output. **Frame** places it on the image's own grid and
+  copies its pose and framing; it is read only while σ >= 0.8, because on later
+  steps the overlaid reference leaves see-through ghosts. txt2img, img2img and
+  inpaint, though in img2img/inpaint it can't change shapes the input already
+  fixes (and Frame does nothing below strength ~0.8). About 1.4x slower at
+  1024x1536 and ~2 GB more VRAM; not with TeaCache, CUDA Graphs or torch.compile.
+  Detailer and upscaler passes run without it.
 - **fp16 accumulation**: opt-in per-load perf flag. fp16-accumulated matmuls
   run at 2× the tensor-core rate on consumer GPUs (measured ~1.17× end-to-end
   on Anima on an RTX 2060, slight precision trade-off). All families.
