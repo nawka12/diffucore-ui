@@ -518,6 +518,9 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
   overflow: hidden;
 }
 .canvas img { max-width: 100%; max-height: calc(var(--canvas-h, calc(78vh + 2px)) - 2px); display: block; }
+/* "Fit to window" off: the pre-v0.2.5 size. */
+.canvas.classic { height: auto; min-height: 480px; }
+.canvas.classic img { max-height: 78vh; }
 /* NSFW result blur + click-to-reveal. The radius scales with the viewport
    (the image renders up to the canvas height), clamped at both ends; scale() crops the
    transparent edge fade inside the overflow:hidden .canvas. */

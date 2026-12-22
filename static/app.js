@@ -334,6 +334,7 @@ document.addEventListener('alpine:init', () => {
     previewUrl: null,
     preview: true,
     advOpen: false,       // Sampling's "Advanced" section expanded
+    fitCanvas: true,      // off = the pre-v0.2.5 canvas (480px min, image capped at 78vh)
     info: '',
     lastSeed: -1,
     _titleBase: '',       // original tab title, captured on init
@@ -690,7 +691,7 @@ document.addEventListener('alpine:init', () => {
     // Per-device, so they live in localStorage rather than the shared
     // settings.json. Storage can throw (private mode, blocked site data).
     _initGenToggles() {
-      for (const k of ['preview', 'genBlur', 'advOpen']) {
+      for (const k of ['preview', 'genBlur', 'advOpen', 'fitCanvas']) {
         const key = 'diffucore.' + k;
         try {
           const v = localStorage.getItem(key);

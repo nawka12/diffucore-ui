@@ -34,7 +34,8 @@ network/share flags, architecture, and status.
   `spandrel`) for genuine detail; Lanczos otherwise. Works on every family.
 - **Live preview**: watch the image form during sampling. A fast latent→RGB
   approximation (no VAE decode) streams a rough preview each step; toggle it off
-  in the Generate view. SD/SDXL and Anima.
+  in the Generate view. SD/SDXL and Anima. The result fills the window; turn off
+  Settings → Display → "Fit to window" for the older, smaller canvas.
 - **TeaCache**: opt-in sampling speedup for Anima that reuses the DiT's output on
   low-change steps, with a fidelity/speed threshold, a σ floor and optional
   calibration.

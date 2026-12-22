@@ -866,7 +866,7 @@
             <input type="checkbox" x-model="genBlur"> Blur NSFW
           </label>
         </div>
-        <div class="canvas" :class="{stack: sweeping}">
+        <div class="canvas" :class="{stack: sweeping, classic: !fitCanvas}">
           <!-- overlaid so a run starting or ending never moves the image -->
           <div class="progress" x-show="busy">
             <div class="bar"><div class="fill" :style="`transform:scaleX(${progressPct / 100})`"></div></div>
@@ -1148,6 +1148,7 @@
             <button :class="{active: settingsTab==='enhance'}" @click="settingsTab='enhance'">Prompt enhance</button>
             <button :class="{active: settingsTab==='gallery'}" @click="settingsTab='gallery'">Gallery</button>
             <button :class="{active: settingsTab==='defaults'}" @click="settingsTab='defaults'">Generate defaults</button>
+            <button :class="{active: settingsTab==='display'}" @click="settingsTab='display'">Display</button>
             <button :class="{active: settingsTab==='extensions'}" @click="settingsTab='extensions'">Extensions</button>
           </nav>
 
@@ -1374,6 +1375,19 @@
                 Skip trash
               </label>
               <p class="set-foot">Trashed images can be restored by hand from <code>outputs/.trash</code>.</p>
+            </section>
+
+            <!-- Per device (localStorage), not settings.json: screens differ -->
+            <section class="settings-sec" x-show="settingsTab==='display'">
+              <div class="set-head">
+                <h3>Result size</h3>
+                <span class="set-badge" x-text="fitCanvas ? 'Fills the window' : 'Classic, 78% height'"></span>
+              </div>
+              <label class="chip" :class="{on: fitCanvas}">
+                <input type="checkbox" x-model="fitCanvas">
+                Fit to window
+              </label>
+              <p class="set-foot">This device only. Windows narrower than 1100px always use the classic size.</p>
             </section>
 
             <!-- Generate form defaults -->
