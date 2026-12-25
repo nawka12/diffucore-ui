@@ -424,3 +424,60 @@ def test_forecast_roundtrips_only_while_on():
     for back in (_roundtrip(gen), _roundtrip_swarm(gen)):
         assert back["forecastOn"] is True and back["forecastRatio"] == 0.4 and back["forecastSigma"] == 0.75
     assert "Forecast" not in md.format_metadata({**_BASE_GEN, "forecast_ratio": 0.0, "forecast_sigma": 0.75}, _StubEngine())
+
+
+# ── run_settings: what the run list compares ────────────────────────
+
+_RUN_GEN = {
+    **_BASE_GEN, "prompt": "a fox, snow <lora:ink:0.80>", "shift": 3.0,
+    "cfg_sigmas": (0.3, 0.88), "slg_layers": [14, 24], "slg_scale": 1.5, "slg_sigmas": (0.555, 0.88),
+    "lowres_sigma": 0.95, "fdg_low": 0.6, "forecast_ratio": 0.15, "forecast_sigma": 0.75,
+    "teacache_thresh": 0.8, "teacache_use_coeffs": False, "teacache_forecast": "hermite",
+    "sampler": "cogent3_pump_rate", "gate_reduce": "all",
+}
+
+
+def _runs(gen_kwargs: dict, **kw) -> list[dict]:
+    """Both formats' run settings, checked equal."""
+    a, b = (md.run_settings(md.parse_metadata(fmt(gen_kwargs, _WrappedEngine(), **kw)))
+            for fmt in (md.format_metadata, md.format_swarmui_metadata))
+    assert a == b
+    return a
+
+
+def test_run_settings_same_in_both_formats():
+    got = {s["label"]: s["value"] for s in _runs(_RUN_GEN)}
+    assert got["Model"] == "AnimaPulse-1.1"
+    assert got["CFG scale"] == "5" and got["Size"] == "1024x1536"
+    assert got["CFG window"] == "σ 0.88 to 0.3"
+    assert got["SLG scale"] == "1.5" and got["SLG blocks"] == "14, 24"
+    assert got["Skip window"] == "σ 0.88 to 0.555"
+    assert got["LoRA"] == "ink 0.80" and got["Prompt"] == "a fox, snow"
+    assert got["TeaCache"] == "0.8" and got["Calibrated coefficients"] == "off"
+    assert "Seed" not in got
+
+
+def test_run_settings_restores_the_cfg_window():
+    def cfg(**kw):
+        return next(s for s in _runs({**_BASE_GEN, **kw}) if s["label"] == "CFG window")
+    assert cfg(cfg_sigmas=(0.3, 0.88))["set"] == {
+        "cfg_interval_unit": "sigma", "cfg_sigma_lo": 0.3, "cfg_sigma_hi": 0.88}
+    assert cfg(cfg_interval_start=0.1, cfg_interval_end=0.75)["set"] == {
+        "cfg_interval_unit": "steps", "cfg_interval_start": 0.1, "cfg_interval_end": 0.75}
+    assert cfg()["value"] == "all steps"
+
+
+def test_run_settings_of_a_standalone_pass():
+    """No Size and no CFG window: the pass doesn't run the form's."""
+    gen = {k: v for k, v in _BASE_GEN.items() if k not in ("width", "height")}
+    up = {"scale": 2.0, "tile": 1024, "overlap": 128, "denoise": 0.3, "teacache": 0.0, "base": "Lanczos"}
+    got = {s["label"]: s for s in _runs(gen, upscale=up)}
+    assert got["Upscaler"]["value"] == "2×" and got["Upscaler denoise"] == {
+        "label": "Upscaler denoise", "value": "0.3", "sub": True}
+    assert "Size" not in got and "CFG window" not in got
+
+
+def test_run_settings_empty_and_foreign():
+    assert md.run_settings({}) == []
+    got = md.run_settings(md.parse_metadata("1girl\nNegative prompt: bad\nSteps: 20, Sampler: Euler a, Seed: 1"))
+    assert [s["label"] for s in got] == ["Sampler", "Steps", "Prompt", "Negative prompt"]

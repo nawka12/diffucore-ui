@@ -16,18 +16,32 @@
 
   <a class="skip-link" href="#maincontent">Skip to content</a>
 
+  <svg class="hidden" aria-hidden="true">
+    <symbol id="i-gen" viewBox="0 0 24 24"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></symbol>
+    <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9v.01"/></symbol>
+  </svg>
+
   <div class="shell" x-cloak>
 
-    <!-- ── header ──────────────────────────────────────────────── -->
-    <header class="topbar">
-      <span class="brand">Diffu<em>core</em></span>
-      <span class="version" x-text="uiId + ' · ' + diffId"></span>
-      <button class="gear" @click="openSettings()" title="Settings" aria-label="Settings">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-        </svg>
-      </button>
-    </header>
+    <!-- ── nav rail ───────────────────────────────────────────── -->
+    <nav class="rail" role="tablist" aria-label="Main" aria-orientation="vertical" @keydown="navGroup($event, false)">
+      <span class="brand" title="Diffucore" aria-hidden="true">D</span>
+      <button role="tab" :aria-selected="tab==='generate'" :tabindex="tab==='generate' ? 0 : -1" :class="{active: tab==='generate'}" @click="tab='generate'"><svg class="i" aria-hidden="true"><use href="#i-gen"/></svg>Generate</button>
+      <button role="tab" :aria-selected="tab==='gallery'" :tabindex="tab==='gallery' ? 0 : -1" :class="{active: tab==='gallery'}" @click="openGallery()"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg>Gallery</button>
+      <button role="tab" :aria-selected="tab==='metadata'" :tabindex="tab==='metadata' ? 0 : -1" :class="{active: tab==='metadata'}" @click="tab='metadata'"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg>Metadata</button>
+      <hr x-show="extTabs.length">
+      <template x-for="t in extTabs" :key="t.id">
+        <button role="tab" :aria-selected="tab===t.id" :tabindex="tab===t.id ? 0 : -1" :class="{active: tab===t.id}" @click="switchExtTab(t)">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path :d="t.icon || 'M5 5h14v14H5zM9 12h6M12 9v6'"/></svg><span x-text="t.title"></span></button>
+      </template>
+      <button class="gear" @click="openSettings()"><svg class="i" aria-hidden="true"><use href="#i-gear"/></svg>Settings</button>
+    </nav>
 
     <!-- ── SSE connection banner: the UI is no longer live ──────── -->
     <div class="conn-banner reconnecting" role="status" aria-live="polite"
@@ -43,170 +57,13 @@
       the link is back.</span>
     </div>
 
-    <!-- ── model rack ─────────────────────────────────────────── -->
-    <section class="rack">
-      <div class="rack-row">
-        <div class="rack-models">
-          <div class="field model-field">
-            <span>Model <small>(type detected from the file)</small></span>
-            <div class="combo" x-data="combo({ name: 'Model', items: () => modelItems, get: () => modelKey,
-                                              set: v => pickModel(v), badge: () => modelBadge,
-                                              placeholder: 'No models in models/checkpoints/ or models/diffusion-models/' })"
-                 @click.outside="open && close()" @keydown.escape="open && ($event.stopPropagation(), close(true))">
-              <button type="button" class="combo-btn" x-ref="btn" @click="toggle()" @keydown="btnKey($event)"
-                      aria-haspopup="listbox" :aria-expanded="open" :aria-label="name + ': ' + label">
-                <span class="combo-val" x-text="label"></span>
-                <span class="combo-badge" x-show="badge" x-text="badge"></span>
-              </button>
-              <div class="combo-panel" :class="{up}" :hidden="!open">
-                <input type="text" class="combo-q" x-ref="q" x-model="q" @input="idx = 0; scrollActive()" @keydown="listKey($event)"
-                       placeholder="Search models…" autocomplete="off" spellcheck="false"
-                       role="combobox" aria-expanded="true" aria-autocomplete="list" :aria-controls="uid + '-list'"
-                       :aria-activedescendant="matches.length ? uid + '-' + idx : ''">
-                <div class="combo-list" role="listbox" :id="uid + '-list'" :aria-label="name" x-ref="list">
-                  <template x-for="g in groups" :key="g.name">
-                    <div role="group" :aria-label="g.name">
-                      <div class="combo-group" x-show="g.name" x-text="g.name" aria-hidden="true"></div>
-                      <template x-for="it in g.items" :key="it.value">
-                        <div class="combo-opt" role="option" :id="uid + '-' + it.n"
-                             :class="{active: it.n === idx, sel: it.value === value()}" :aria-selected="it.value === value()"
-                             @mousemove="idx = it.n" @click="choose(it)">
-                          <span x-text="it.label"></span><small x-show="it.tag" x-text="it.tag"></small>
-                        </div>
-                      </template>
-                    </div>
-                  </template>
-                  <div class="combo-empty" x-show="!matches.length">No matches</div>
-                </div>
-              </div>
-            </div>
-          </div>
-          <label class="field narrow" x-show="modelKnown && !modelArch"
-                 title="This file's architecture wasn't recognized; choose how to load it.">
-            <span>Load as</span>
-            <select :value="modelType" @change="pickModel(modelKey, $event.target.value)"
-                    x-effect="loadAsOptions; $nextTick(() => $el.value = modelType)">
-              <template x-for="f in loadAsOptions" :key="f"><option :value="f" x-text="familyLabel(f)"></option></template>
-            </select>
-          </label>
-          <label class="field" x-show="needsSplitFiles">
-            <span>VAE</span>
-            <select x-model="vae" @change="loadFormDirty = true" x-effect="companionGroups('vae'); $nextTick(() => $el.value = vae)">
-              <template x-for="g in companionGroups('vae')" :key="g.label">
-                <optgroup :label="g.label"><template x-for="m in g.files" :key="m"><option :value="m" x-text="m"></option></template></optgroup>
-              </template>
-            </select>
-          </label>
-          <label class="field" x-show="needsSplitFiles">
-            <span x-text="modelType === 'FLUX' ? 'Text encoder' : 'TE'"></span>
-            <select x-model="te" @change="loadFormDirty = true" x-effect="companionGroups('te'); $nextTick(() => $el.value = te)">
-              <template x-for="g in companionGroups('te')" :key="g.label">
-                <optgroup :label="g.label"><template x-for="m in g.files" :key="m"><option :value="m" x-text="m"></option></template></optgroup>
-              </template>
-            </select>
-          </label>
-          <label class="field" x-show="modelType === 'FLUX' && !fluxCheckpoint && modelArch !== 'flux2'">
-            <span>CLIP-L <small>(FLUX.1 only)</small></span>
-            <select x-model="clip" @change="loadFormDirty = true" x-effect="companionGroups('clip'); $nextTick(() => $el.value = clip)">
-              <option value="">(none)</option>
-              <template x-for="g in companionGroups('clip')" :key="g.label">
-                <optgroup :label="g.label"><template x-for="m in g.files" :key="m"><option :value="m" x-text="m"></option></template></optgroup>
-              </template>
-            </select>
-          </label>
-          <label class="field narrow" x-show="modelType==='Krea2'">
-            <span>Variant</span>
-            <select :value="krea2Variant" @change="setKrea2Variant($event.target.value)"
-                    title="Picked from the DiT filename; override if it is wrong. Sets the Generate defaults (Raw: 28 steps, CFG 5.5; Turbo: 8 steps, CFG 1).">
-              <option value="raw">Raw</option>
-              <option value="turbo">Turbo</option>
-            </select>
-          </label>
-          <label class="field narrow" x-show="isZImage">
-            <span>Variant</span>
-            <select :value="zimageVariant" @change="setZimageVariant($event.target.value)"
-                    title="Picked from the DiT filename; override if it is wrong. Sets the Generate defaults (Turbo: 8 steps, CFG 1; Base: 50 steps, CFG 5).">
-              <option value="turbo">Turbo</option>
-              <option value="base">Base</option>
-            </select>
-          </label>
-        </div>
-
-        <div class="rack-actions">
-          <button class="btn primary" @click="loadModel()" :disabled="loadingModel || busy"
-                  x-text="loadingModel ? 'Loading…' : 'Load'"></button>
-          <button class="btn" @click="refreshModels()" :disabled="loadingModel">Refresh</button>
-        </div>
-      </div>
-
-      <div class="rack-row perf">
-        <label class="chip select">
-          offload
-          <select x-model="perf.offload">
-            <template x-for="o in offloadOptions" :key="o"><option :value="o" x-text="o"></option></template>
-          </select>
-        </label>
-        <label class="chip" :class="{on: perf.compile}">
-          <input type="checkbox" x-model="perf.compile" @change="if(!perf.compile) perf.cudaGraphs=false; if(perf.compile) { perf.fa2Attn=false; perf.int8Attn=false }"> torch.compile
-        </label>
-        <label class="chip" :class="{on: perf.cudaGraphs, disabled: !perf.compile}" x-show="modelType!=='Krea2' && !isMoss && !isZImage">
-          <input type="checkbox" x-model="perf.cudaGraphs" :disabled="!perf.compile"> CUDA Graphs
-        </label>
-        <label class="chip" :class="{on: perf.channelsLast}">
-          <input type="checkbox" x-model="perf.channelsLast"> channels_last
-        </label>
-        <label class="chip" :class="{on: perf.tf32}" x-show="modelType==='SD/SDXL'">
-          <input type="checkbox" x-model="perf.tf32"> tf32
-        </label>
-        <label class="chip" :class="{on: perf.fp16Acc}">
-          <input type="checkbox" x-model="perf.fp16Acc"> fp16 accum
-        </label>
-        <label class="chip" :class="{on: perf.vaeFp16}"
-               title="Run the VAE in fp16 (~2.8× faster decode, halves decode VRAM; a non-finite output auto-falls back to fp32)">
-          <input type="checkbox" x-model="perf.vaeFp16"> fp16 vae
-        </label>
-        <label class="chip" :class="{on: perf.fa2Attn, disabled: perf.compile}"
-               x-show="fa2Available"
-               title="FlashAttention-2 port for Turing GPUs (Anima/FLUX/SDXL attention; not bit-exact)">
-          <input type="checkbox" x-model="perf.fa2Attn" :disabled="perf.compile" @change="if(perf.fa2Attn) perf.int8Attn=false"> fa2 attn
-        </label>
-        <label class="chip" :class="{on: perf.int8Attn, disabled: perf.compile}"
-               x-show="int8Available && modelType!=='SD/SDXL'"
-               title="INT8 attention for RTX 20-series and newer: self-attention ~1.75x faster than fa2 on an RTX 2060, ~1.85x faster than PyTorch attention on an RTX 5090. Not exact (cross-attention stays exact). The first load builds the kernel (~1 min, needs the CUDA toolkit).">
-          <input type="checkbox" x-model="perf.int8Attn" :disabled="perf.compile" @change="if(perf.int8Attn) perf.fa2Attn=false"> int8 attn
-        </label>
-        <label class="chip" :class="{on: perf.fusedGlue}"
-               x-show="fusedGlueAvailable && modelType==='Anima'"
-               title="Fuse each Anima block's norm/modulation/residual steps into single Triton kernels (~1.38× per step at 1024×1536 on an RTX 2060). Within 1 fp16 rounding step of the unfused math, not bit-exact. No effect under torch.compile.">
-          <input type="checkbox" x-model="perf.fusedGlue"> fused glue
-        </label>
-        <label class="chip" :class="{on: perf.int8}"
-               x-show="int8WeightsAvailable && (modelType==='Anima' || modelType==='Krea2' || isMoss || isZImage)"
-               title="Quantize the DiT's attention and MLP layers to INT8 at load (weights and activations). About 1.13x faster per image on an RTX 2060 and 1.6 GB less VRAM; a different sample of the same quality, not identical to fp16. INT8 checkpoint files load as INT8 without this.">
-          <input type="checkbox" x-model="perf.int8"> int8
-        </label>
-      </div>
-
-      <div class="status" :class="{live: modelLoaded}" x-text="status"></div>
-    </section>
-
-    <!-- ── nav ────────────────────────────────────────────────── -->
-    <nav class="tabs" role="tablist" aria-label="Main" @keydown="navGroup($event, false)">
-      <button role="tab" :aria-selected="tab==='generate'" :tabindex="tab==='generate' ? 0 : -1" :class="{active: tab==='generate'}" @click="tab='generate'">Generate</button>
-      <button role="tab" :aria-selected="tab==='gallery'" :tabindex="tab==='gallery' ? 0 : -1" :class="{active: tab==='gallery'}" @click="openGallery()">Gallery</button>
-      <button role="tab" :aria-selected="tab==='metadata'" :tabindex="tab==='metadata' ? 0 : -1" :class="{active: tab==='metadata'}" @click="tab='metadata'">Metadata</button>
-      <template x-for="t in extTabs" :key="t.id">
-        <button role="tab" :aria-selected="tab===t.id" :tabindex="tab===t.id ? 0 : -1" :class="{active: tab===t.id}" @click="switchExtTab(t)" x-text="t.title"></button>
-      </template>
-    </nav>
-
     <main id="maincontent" tabindex="-1">
 
     <!-- ── GENERATE ───────────────────────────────────────────── -->
-    <section class="page gen-layout" x-show="tab==='generate'">
+    <section class="gen-layout" x-show="tab==='generate'" :data-pane="pane">
 
-      <!-- controls -->
-      <div class="controls">
+      <!-- prompt and inputs -->
+      <div class="pane left">
         <div class="seg modes" role="radiogroup" aria-label="Mode" @keydown="navGroup($event)">
           <button role="radio" :aria-checked="mode==='t2i'" :tabindex="mode==='t2i' ? 0 : -1" :class="{active: mode==='t2i'}" @click="mode='t2i'">txt2img</button>
           <button role="radio" :aria-checked="mode==='i2i'" :tabindex="mode==='i2i' ? 0 : -1" :class="{active: mode==='i2i'}" @click="mode='i2i'">img2img</button>
@@ -214,44 +71,8 @@
           <button role="radio" x-show="editAvailable" :aria-checked="mode==='edit'" :tabindex="mode==='edit' ? 0 : -1" :class="{active: mode==='edit'}" @click="mode='edit'">Edit</button>
         </div>
 
-        <label class="field lora-ac-wrap" for="prompt-input" @click.outside="loraAC.open=false">
-          <span class="prompt-head">Prompt
-            <span class="prompt-actions">
-              <button type="button" class="btn small" x-show="enhancedPrompt !== null && form.prompt === enhancedPrompt"
-                      @click="undoEnhance()" title="Restore the prompt from before Enhance">Undo enhance</button>
-              <button type="button" class="btn small" x-show="(isKrea2 || modelType==='Anima') && modelLoaded"
-                      :disabled="enhancing" @click="enhancePrompt()"
-                      :title="isKrea2 ? 'Rewrite the prompt into a detailed description with Krea 2\'s Qwen3-VL text encoder (LoRA tags are kept)'
-                                      : 'Add a few descriptive sentences after your prompt, which stays as typed (enhancer model in Settings)'"
-                      x-text="enhancing ? 'Enhancing…' : 'Enhance'"></button>
-              <button type="button" class="btn small" @click="importFromPrompt()"
-                      title="Read AUTO1111 generation parameters pasted into the prompt box">Import params</button>
-            </span>
-          </span>
-          <textarea id="prompt-input" class="autosize" x-model="form.prompt" rows="3"
-                    x-effect="autogrow($el, form.prompt)"
-                    @input="autogrow($el); loraAutocomplete($el)"
-                    @keydown="promptKeydown($event)"
-                    placeholder="a watercolor fox in a misty forest"></textarea>
-          <ul class="lora-ac" x-show="loraAC.open && loraAC.key==='prompt'" @mousedown.prevent>
-            <template x-for="(name, i) in loraAC.items" :key="name">
-              <li :class="{active: i===loraAC.index}" @click="applyLora(name)"
-                  @mouseenter="loraAC.index=i" x-text="loraLabel(name)"></li>
-            </template>
-          </ul>
-        </label>
-        <label class="field" x-show="negativeUsed">
-          <span>Negative prompt</span>
-          <textarea class="autosize" x-model="form.neg" rows="2"
-                    x-effect="autogrow($el, form.neg)" @input="autogrow($el)"
-                    @keydown="promptKeydown($event)"
-                    placeholder="blurry, low quality"></textarea>
-        </label>
-        <p class="hint">LoRA: use <code>&lt;lora:name:mult&gt;</code> in your prompt, e.g. <code>&lt;lora:my_lora:0.75&gt;</code></p>
-
-        <!-- img2img / inpaint inputs -->
-        <fieldset x-show="mode==='i2i'">
-          <legend>Input image</legend>
+        <div class="box" x-show="mode==='i2i'">
+          <span class="box-head">Input image</span>
           <div class="drop" :class="{dragging: dragKey==='i2i'}" @click="$refs.i2iFile.click()"
                tabindex="0" role="button" aria-label="Upload input image"
                @keydown.enter="$refs.i2iFile.click()" @keydown.space.prevent="$refs.i2iFile.click()"
@@ -262,10 +83,9 @@
           </div>
           <input type="file" accept="image/*" x-ref="i2iFile" class="hidden" @change="onFile($event,'inputImage')">
           <button class="btn small" x-show="inputImage" @click="inputImage=null">Clear</button>
-        </fieldset>
-
-        <fieldset x-show="mode==='edit'">
-          <legend>Reference images <small x-text="refImages.length + ' / ' + maxRefs"></small></legend>
+        </div>
+        <div class="box" x-show="mode==='edit'">
+          <span class="box-head">Reference images <small x-text="refImages.length + ' / ' + maxRefs"></small></span>
           <div class="ref-strip" x-show="refImages.length">
             <template x-for="(src, i) in refImages" :key="i">
               <div class="ref-thumb">
@@ -285,10 +105,10 @@
             <span x-text="refImages.length >= maxRefs ? 'Maximum reached' : 'Click or drop images'"></span>
           </div>
           <input type="file" accept="image/*" multiple x-ref="refFile" class="hidden" @change="onRefFiles($event)">
-        </fieldset>
-
-        <fieldset x-show="mode==='inpaint'">
-          <legend>Input &amp; mask</legend>
+        </div>
+        <div class="box" x-show="mode==='inpaint'"
+             title="Orange marks the area to repaint. Invert repaints everything else.">
+          <span class="box-head">Input &amp; mask</span>
           <template x-if="!inputImage">
             <div class="drop" :class="{dragging: dragKey==='inpaint'}" @click="$refs.inpFile.click()"
                  tabindex="0" role="button" aria-label="Upload image to inpaint"
@@ -346,572 +166,118 @@
             </div>
           </template>
           <input type="file" accept="image/*" x-ref="inpFile" class="hidden" @change="onFile($event,'inputImage')">
-          <p class="hint">Mark the area to repaint (shown in orange). Brush to paint, drag the rectangle for big regions, eraser to fix mistakes, or invert to repaint everything else.</p>
-        </fieldset>
+        </div>
+        <div class="slider" x-show="mode==='i2i' || mode==='inpaint'">
+          <div class="slider-head"><span>Denoising strength</span>
+            <input type="number" x-model.number="form.strength" min="0.05" max="1" step="0.05"></div>
+          <input type="range" x-model.number="form.strength" min="0.05" max="1" step="0.05" aria-label="Denoising strength">
+        </div>
 
-        <fieldset>
-          <legend>Sampling</legend>
-          <div class="field">
-            <span>Sampler</span>
-            <div class="combo" x-data="combo({ name: 'Sampler', items: () => samplerItems, get: () => form.sampler, set: v => form.sampler = v })"
-                 @click.outside="open && close()" @keydown.escape="open && ($event.stopPropagation(), close(true))">
-              <button type="button" class="combo-btn" x-ref="btn" @click="toggle()" @keydown="btnKey($event)"
-                      aria-haspopup="listbox" :aria-expanded="open" :aria-label="name + ': ' + label">
-                <span class="combo-val" x-text="label"></span>
-              </button>
-              <div class="combo-panel" :class="{up}" :hidden="!open">
-                <input type="text" class="combo-q" x-ref="q" x-model="q" @input="idx = 0; scrollActive()" @keydown="listKey($event)"
-                       placeholder="Search samplers…" autocomplete="off" spellcheck="false"
-                       role="combobox" aria-expanded="true" aria-autocomplete="list" :aria-controls="uid + '-list'"
-                       :aria-activedescendant="matches.length ? uid + '-' + idx : ''">
-                <div class="combo-list" role="listbox" :id="uid + '-list'" :aria-label="name" x-ref="list">
-                  <template x-for="g in groups" :key="g.name">
-                    <div role="group" :aria-label="g.name">
-                      <div class="combo-group" x-show="g.name" x-text="g.name" aria-hidden="true"></div>
-                      <template x-for="it in g.items" :key="it.value">
-                        <div class="combo-opt" role="option" :id="uid + '-' + it.n"
-                             :class="{active: it.n === idx, sel: it.value === value()}" :aria-selected="it.value === value()"
-                             @mousemove="idx = it.n" @click="choose(it)">
-                          <span x-text="it.label"></span>
-                        </div>
-                      </template>
-                    </div>
-                  </template>
-                  <div class="combo-empty" x-show="!matches.length">No matches</div>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div class="field">
-            <span>Scheduler</span>
-            <div class="combo" x-data="combo({ name: 'Scheduler', items: () => schedulerItems, get: () => form.scheduler, set: v => form.scheduler = v })"
-                 @click.outside="open && close()" @keydown.escape="open && ($event.stopPropagation(), close(true))">
-              <button type="button" class="combo-btn" x-ref="btn" @click="toggle()" @keydown="btnKey($event)"
-                      aria-haspopup="listbox" :aria-expanded="open" :aria-label="name + ': ' + label">
-                <span class="combo-val" x-text="label"></span>
-              </button>
-              <div class="combo-panel" :class="{up}" :hidden="!open">
-                <input type="text" class="combo-q" x-ref="q" x-model="q" @input="idx = 0; scrollActive()" @keydown="listKey($event)"
-                       placeholder="Search schedulers…" autocomplete="off" spellcheck="false"
-                       role="combobox" aria-expanded="true" aria-autocomplete="list" :aria-controls="uid + '-list'"
-                       :aria-activedescendant="matches.length ? uid + '-' + idx : ''">
-                <div class="combo-list" role="listbox" :id="uid + '-list'" :aria-label="name" x-ref="list">
-                  <template x-for="g in groups" :key="g.name">
-                    <div role="group" :aria-label="g.name">
-                      <div class="combo-group" x-show="g.name" x-text="g.name" aria-hidden="true"></div>
-                      <template x-for="it in g.items" :key="it.value">
-                        <div class="combo-opt" role="option" :id="uid + '-' + it.n"
-                             :class="{active: it.n === idx, sel: it.value === value()}" :aria-selected="it.value === value()"
-                             @mousemove="idx = it.n" @click="choose(it)">
-                          <span x-text="it.label"></span>
-                        </div>
-                      </template>
-                    </div>
-                  </template>
-                  <div class="combo-empty" x-show="!matches.length">No matches</div>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div class="oss-panel" x-show="modelType==='Anima' && mode==='t2i' && form.scheduler==='oss'" x-effect="checkOssStatus()">
-            <p class="hint" x-show="ossCalibrated === true">
-              ✓ Calibrated for <span x-text="form.steps"></span> steps @
-              <span x-text="form.width + '×' + form.height"></span>, shift <span x-text="form.shift"></span>.
-            </p>
-            <p class="hint" x-show="ossCalibrated === false">
-              Not calibrated for this steps / size / shift. <strong>Generate</strong> will run a one-time calibration first, or do it now:
-            </p>
-            <button class="btn" type="button" @click="calibrateOss()" :disabled="busy"
-                    x-text="calibrating ? 'Calibrating…' : (ossCalibrated ? 'Re-calibrate' : 'Calibrate now')"></button>
-            <p class="sub" x-show="ossInfo" x-text="ossInfo"></p>
-            <p class="sub">One-time per steps / size / shift; uses the current prompt &amp; CFG and runs a dense teacher pass.</p>
-          </div>
-          <div class="slider">
-            <div class="slider-head"><span>Steps</span>
-              <input type="number" x-model.number="form.steps" min="1" max="150" step="1"></div>
-            <input type="range" x-model.number="form.steps" min="1" max="150" step="1">
-          </div>
-          <div class="slider" x-show="!isKleinDistilled">
-            <div class="slider-head"><span>CFG scale</span>
-              <input type="number" x-model.number="form.cfg" min="1" max="30" step="0.5"></div>
-            <input type="range" x-model.number="form.cfg" min="1" max="30" step="0.5">
-            <p class="sub" x-show="isKrea2">Krea's documented guidance g is g + 1 here (Krea 4.5 = 5.5). 1.0 skips the negative-prompt pass.</p>
-            <p class="sub" x-show="isMoss">MOSS-Image's own CFG (3) is used as is. 1.0 skips the negative-prompt pass.</p>
-            <p class="sub" x-show="isZImage">Z-Image's documented guidance g is g + 1 here (Base 4 = 5). 1.0 skips the negative-prompt pass.</p>
-          </div>
-          <div class="slider" x-show="isFlowModel">
-            <div class="slider-head"><span>Shift</span>
-              <input type="number" x-model.number="form.shift" min="1" max="9" step="0.1" :disabled="!shiftHonored"></div>
-            <input type="range" x-model.number="form.shift" min="1" max="9" step="0.1" :disabled="!shiftHonored">
-            <p class="sub" x-show="!shiftHonored">Ignored by the <span x-text="form.scheduler"></span> scheduler, which derives its own shift.</p>
-          </div>
-          <details class="adv" :open="advOpen" @toggle="advOpen = $el.open">
-            <summary>Advanced<span class="adv-on" x-show="!advOpen" x-text="advActive.join(' · ')"></span></summary>
-            <label class="field" x-show="slgAvailable"
-                   title="Transformer blocks (0-based) the negative-prompt pass skips inside the skip window, at no extra cost. MOSS-Image's reference skips block 22. Leave empty to skip none.">
-              <span>Uncond skip blocks <small>(block numbers; empty = none)</small></span>
-              <input type="text" x-model="form.uncondSkip" inputmode="numeric" :placeholder="isMoss ? '22' : ''" autocomplete="off" spellcheck="false">
-            </label>
-            <div class="slider" x-show="slgAvailable">
-              <div class="slider-head"><span>SLG scale</span>
-                <input type="number" x-model.number="form.slgScale" min="0" max="10" step="0.1"></div>
-              <input type="range" x-model.number="form.slgScale" min="0" max="10" step="0.1">
-              <p class="sub">Skip Layer Guidance. 0 = off. Adds a model pass per step in the window.
-                <span x-show="isMoss">The reference has no tuned value.</span>
-                <span x-show="modelType==='Anima' && !slgBySigma">Try blocks 14, 18, 24 at 1.5 with window 0.6 to 0.8, or uncond skip 16 in that window at no extra cost.</span></p>
-            </div>
-            <label class="field" x-show="slgAvailable && (form.slgScale > 0 || sweepsAxis('SLG Scale')) && !sweepsAxis('SLG Blocks')"
-                   title="Transformer blocks (0-based) the extra positive-prompt pass skips. MOSS-Image's 24 is its authors' usage example, not a tuned setting. On Anima, 14, 18, 24 at window 0.6 to 0.8 kept the composition and added the most detail across 9 seeds.">
-              <span>SLG blocks <small>(block numbers; empty = off)</small></span>
-              <input type="text" x-model="form.slgLayers" inputmode="numeric" :placeholder="isMoss ? '24' : '14'" autocomplete="off" spellcheck="false">
-            </label>
-            <label class="field" x-show="modelType==='Anima'"
-                   title="Share of steps moves in σ whenever the scheduler or step count changes. σ stays put.">
-              <span>Skip window by</span>
-              <select x-model="form.slgUnit">
-                <option value="steps">share of steps</option>
-                <option value="sigma">noise level (σ)</option>
-              </select>
-            </label>
-            <div class="detail-grid" x-show="slgBySigma" style="margin-bottom: 12px"
-                 title="Noise levels where SLG and the uncond skip are active. σ runs from 1 (pure noise) down to 0. Outside it the run uses normal CFG.">
-              <label class="field"><span>From σ</span>
-                <input type="number" x-model.number="form.slgSigmaHi" min="0" max="1" step="0.005"></label>
-              <label class="field"><span>Down to σ</span>
-                <input type="number" x-model.number="form.slgSigmaLo" min="0" max="1" step="0.005"></label>
-            </div>
-            <div class="detail-grid" x-show="slgAvailable && !slgBySigma" style="margin-bottom: 12px"
-                 title="Fractions of the sampling run where SLG and the uncond skip are active. Outside it the run uses normal CFG. 0 / 1 = every step.">
-              <label class="field"><span>Skip window start</span>
-                <input type="number" x-model.number="form.slgStart" min="0" max="1" step="0.05"></label>
-              <label class="field"><span>Skip window stop</span>
-                <input type="number" x-model.number="form.slgStop" min="0" max="1" step="0.05"></label>
-            </div>
-            <div class="slider" x-show="modelType==='Anima'">
-              <label class="chip toggle" :class="{on: form.lowresOn}"
-                     title="~1.5x faster; changes the image for a given seed. Not with CUDA Graphs or torch.compile.">
-                <input type="checkbox" x-model="form.lowresOn"> Half-res layout steps</label>
-              <div x-show="form.lowresOn">
-                <div class="slider-head"><span>until σ</span>
-                  <input type="number" x-model.number="form.lowresSigma" min="0.8" max="0.99" step="0.01"></div>
-                <input type="range" x-model.number="form.lowresSigma" min="0.8" max="0.99" step="0.01">
-                <p class="sub">~1.5x faster; changes the image for a given seed.</p>
-              </div>
-            </div>
-            <div class="slider" x-show="lowresCalShown">
-              <label class="chip toggle" :class="{on: form.lowresCal}"
-                     title="Model sees a calibrated noise level in half-res steps">
-                <input type="checkbox" x-model="form.lowresCal"> Calibrated half-res</label>
-            </div>
-            <div class="slider" x-show="isRewardSampler">
-              <label class="chip toggle" :class="{on: form.rewardFast}"
-                     title="Previews each particle in 3 model calls instead of 6: faster, a few picks change">
-                <input type="checkbox" x-model="form.rewardFast"> Fast reward read</label>
-            </div>
-            <div class="slider" x-show="isRewardSampler">
-              <label class="chip toggle" :class="{on: form.rewardNeg}"
-                     title="The reward pick also scores against negative-prompt tags the WD tagger finds">
-                <input type="checkbox" x-model="form.rewardNeg"> Avoid negative tags</label>
-            </div>
-            <div class="slider" x-show="modelType==='Anima'">
-              <label class="chip toggle" :class="{on: form.fdgOn}"
-                     title="Weaker coarse guidance below σ 0.90, full guidance for fine detail. Same speed.">
-                <input type="checkbox" x-model="form.fdgOn"> Frequency guidance</label>
-              <div x-show="form.fdgOn">
-                <div class="slider-head"><span>coarse CFG ×</span>
-                  <input type="number" x-model.number="form.fdgLow" min="0.2" max="1" step="0.05"></div>
-                <input type="range" x-model.number="form.fdgLow" min="0.2" max="1" step="0.05">
-              </div>
-            </div>
-            <div class="slider" x-show="modelType==='Anima'">
-              <label class="chip toggle" :class="{on: form.teacacheOn}">
-                <input type="checkbox" x-model="form.teacacheOn"> TeaCache (faster sampling)</label>
-              <div x-show="form.teacacheOn">
-                <div class="slider-head"><span>TeaCache threshold</span>
-                  <input type="number" x-model.number="form.teacache" min="0.005" max="1.0" step="0.005"></div>
-                <input type="range" x-model.number="form.teacache" min="0.005" max="1.0" step="0.005">
-                <p class="sub">Skips transformer work on low-change steps. Higher skips more: faster, lower fidelity.</p>
-                <details class="set-more">
-                  <summary>Choosing a threshold</summary>
-                  <p x-show="form.teacacheRule === 'drift'">The threshold bounds accumulated per-step
-                    change, so the safe value depends on sampler and steps. High step counts with
-                    single-step or secant samplers stay near-lossless up to ~0.3–0.5; few-step
-                    multistep samplers (dpmpp_2m) need 0.01 or less.</p>
-                  <p x-show="form.teacacheRule === 'easy'">The threshold is τ, the predicted relative
-                    output change allowed to accumulate before a recompute: 0.05 is the paper
-                    default, 0.02 conservative, 0.10 aggressive. It is meant to hold across samplers
-                    and step counts without retuning.</p>
-                </details>
-                <div class="slider-head"><span>Never skip below σ</span>
-                  <input type="number" x-model.number="form.teacacheFloor" min="0" max="1" step="0.05"></div>
-                <input type="range" x-model.number="form.teacacheFloor" min="0" max="1" step="0.05">
-                <p class="sub">Steps below this noise level always run (0 = off). Late steps drift
-                  least, so an unguarded cache skips the very steps that clear the last noise and
-                  leaves grain. Needed for noise-injecting samplers: cogent3_pump_rate + pump_taper
-                  at 50 steps is clean at raw 0.8 with 0.45 (its detail tail).</p>
-                <div class="slider-head"><span>Decision rule</span>
-                  <select x-model="form.teacacheRule">
-                    <option value="drift">Input drift (TeaCache, calibratable)</option>
-                    <option value="easy">Output change (EasyCache, experimental)</option>
-                  </select></div>
-                <p class="sub">What decides a skip. TeaCache accumulates drift of the timestep-modulated
-                  block input; EasyCache accumulates the model's own predicted output change. On this
-                  repo's Anima setups EasyCache measured <em>worse</em> at matched skip counts and its τ
-                  does not transfer between ancestral and multistep samplers. Keep Input drift unless
-                  you are experimenting (see the guide).</p>
-                <label class="chip toggle" :class="{on: form.teacacheCalibrated}"
-                       x-show="form.teacacheRule === 'drift'">
-                  <input type="checkbox" x-model="form.teacacheCalibrated"> Use calibrated coefficients</label>
-                <p class="sub" x-show="form.teacacheRule === 'drift'">Maps the threshold through the
-                  fitted curve (Settings → TeaCache) so it tracks true per-step change. When off, the
-                  raw estimate maps differently; re-tune the threshold.</p>
-                <div class="slider-head"><span>Forecast basis</span>
-                  <select x-model="form.teacacheForecast">
-                    <option value="hermite">HiCache (Hermite, order 2)</option>
-                    <option value="taylor">TaylorSeer (linear)</option>
-                  </select></div>
-                <p class="sub">How skipped steps extrapolate the cached residual. HiCache's damped
-                  Hermite basis tracks curved trajectories the linear forecast overshoots; same
-                  skip decisions, only the skip output changes. Measurably better with ancestral
-                  samplers; on plain euler TaylorSeer is marginally closer to the uncached image.</p>
-              </div>
-            </div>
-            <div class="slider" x-show="modelType==='SD/SDXL'">
-              <label class="chip toggle" :class="{on: form.deepcacheOn}">
-                <input type="checkbox" x-model="form.deepcacheOn"> DeepCache</label>
-              <span class="help-tip" title="Reuses the UNet's deep features on some steps. Every step still runs the model, but cached steps only run its shallow (detail) layers. SD/SDXL only.&#10;&#10;It can be combined with EWMA forecasting, since they save time in different ways. With both on, a cached feature can span a forecast step and be a little staler than with DeepCache alone.&#10;&#10;It also speeds up the detailer and upscaler passes.">(?)</span>
-              <div x-show="form.deepcacheOn">
-                <div class="slider-head"><span>DeepCache interval</span>
-                  <input type="number" x-model.number="form.deepcache" min="2" max="5" step="1"></div>
-                <input type="range" x-model.number="form.deepcache" min="2" max="5" step="1">
-                <p class="sub">Reuses deep UNet features across steps, recomputing only the detail layers.</p>
-                <details class="set-more">
-                  <summary>Choosing an interval</summary>
-                  <p>Interval N runs the full UNet every Nth step and reuses the cache on the others;
-                    higher is faster but loses fidelity. N=2 is a near-lossless ~1.5–1.8× speedup;
-                    3 and up trade more quality for speed.</p>
-                </details>
-              </div>
-            </div>
-            <div class="slider">
-              <label class="chip toggle" :class="{on: form.forecastOn}">
-                <input type="checkbox" x-model="form.forecastOn"> EWMA forecasting</label>
-              <span class="help-tip" title="Skips the whole model on a share of the low-noise steps, which begin partway through the run, and uses an exponentially weighted moving average of the model's earlier outputs in their place. The first and last step always run. A higher share is faster but softens fine detail, and it changes the image for a given seed. It also speeds up the detailer and upscaler passes.&#10;&#10;It works with DeepCache, TeaCache, half-res and SLG. The Anima reward samplers (cogent3_reward and the other _reward samplers) can't be used with it. Shifted flow schedules such as FLUX.2 keep most steps above &quot;below σ&quot;, so raise it there to see a speedup.">(?)</span>
-              <div x-show="form.forecastOn">
-                <div class="slider-head"><span>share of steps</span>
-                  <input type="number" x-model.number="form.forecastRatio" min="0.1" max="0.6" step="0.05"></div>
-                <input type="range" x-model.number="form.forecastRatio" min="0.1" max="0.6" step="0.05">
-                <div class="slider-head"><span>below σ</span>
-                  <input type="number" x-model.number="form.forecastSigma" min="0.3" max="0.95" step="0.05"></div>
-                <input type="range" x-model.number="form.forecastSigma" min="0.3" max="0.95" step="0.05">
-              </div>
-            </div>
-            <div class="field" x-show="refAttnShown">
-              <span>Reference image <small>optional</small></span>
-              <div class="drop" :class="{dragging: dragKey==='refattn', compact: !refAttnImage}"
-                   @click="$refs.refAttnFile.click()"
-                   tabindex="0" role="button" aria-label="Upload reference image"
-                   title="About 1.4x slower. Not with TeaCache."
-                   @keydown.enter="$refs.refAttnFile.click()" @keydown.space.prevent="$refs.refAttnFile.click()"
-                   @dragover.prevent="dragKey='refattn'" @dragleave="dragKey=null"
-                   @drop.prevent="onDrop($event,'refAttnImage')">
-                <template x-if="refAttnImage"><img :src="refAttnImage" alt="reference"></template>
-                <template x-if="!refAttnImage"><span>Drop a character, outfit or logo to copy</span></template>
-              </div>
-              <input type="file" accept="image/*" x-ref="refAttnFile" class="hidden" @change="onFile($event,'refAttnImage')">
-              <div class="ref-attn-row" x-show="refAttnImage">
-                <div class="seg" role="radiogroup" aria-label="Reference placement" @keydown="navGroup($event)">
-                  <button role="radio" :aria-checked="form.refPlacement==='side'" :tabindex="form.refPlacement==='side' ? 0 : -1"
-                          :class="{active: form.refPlacement==='side'}" @click="form.refPlacement='side'">Side</button>
-                  <button role="radio" :aria-checked="form.refPlacement==='frame'" :tabindex="form.refPlacement==='frame' ? 0 : -1"
-                          :class="{active: form.refPlacement==='frame'}" @click="form.refPlacement='frame'">Frame</button>
-                </div>
-                <button class="btn small" @click="refAttnImage=null; $refs.refAttnFile.value=''">Clear</button>
-              </div>
-              <p class="sub" x-show="refAttnImage"
-                 x-text="form.refPlacement==='side' ? 'Copies details; keeps your scene.' : 'Copies the pose and framing; your prompt sets the rest.'"></p>
-            </div>
-          </details>
-        </fieldset>
+        <label class="box prompt-box lora-ac-wrap" for="prompt-input" @click.outside="loraAC.open=false">
+          <span class="box-head">Prompt
+            <span class="prompt-actions">
+              <button type="button" class="link" x-show="enhancedPrompt !== null && form.prompt === enhancedPrompt"
+                      @click="undoEnhance()" title="Restore the prompt from before Enhance">Undo enhance</button>
+              <button type="button" class="link" x-show="(isKrea2 || modelType==='Anima') && modelLoaded"
+                      :disabled="enhancing" @click="enhancePrompt()"
+                      :title="isKrea2 ? 'Rewrite the prompt into a detailed description with Krea 2\'s Qwen3-VL text encoder (LoRA tags are kept)'
+                                      : 'Add a few descriptive sentences after your prompt, which stays as typed (enhancer model in Settings)'"
+                      x-text="enhancing ? 'Enhancing…' : 'Enhance'"></button>
+              <button type="button" class="link" @click="importFromPrompt()"
+                      title="Read AUTO1111 generation parameters pasted into the prompt box">Import params</button>
+            </span>
+          </span>
+          <textarea id="prompt-input" class="autosize" x-model="form.prompt" rows="3"
+                    x-effect="autogrow($el, form.prompt)"
+                    @input="autogrow($el); loraAutocomplete($el)"
+                    @keydown="promptKeydown($event)"
+                    placeholder="a watercolor fox in a misty forest"></textarea>
+          <ul class="lora-ac" x-show="loraAC.open && loraAC.key==='prompt'" @mousedown.prevent>
+            <template x-for="(name, i) in loraAC.items" :key="name">
+              <li :class="{active: i===loraAC.index}" @click="applyLora(name)"
+                  @mouseenter="loraAC.index=i" x-text="loraLabel(name)"></li>
+            </template>
+          </ul>
+        </label>
+        <label class="box neg-box" x-show="negativeUsed">
+          <span class="box-head">Negative prompt</span>
+          <textarea class="autosize" x-model="form.neg" rows="2"
+                    x-effect="autogrow($el, form.neg)" @input="autogrow($el)"
+                    @keydown="promptKeydown($event)"
+                    placeholder="blurry, low quality"></textarea>
+        </label>
 
-        <fieldset x-show="!sweeping">
-          <legend>Detailer <small>(after generate)</small></legend>
-          <label class="chip toggle" :class="{on: detail.enabled}">
-            <input type="checkbox" x-model="detail.enabled"> Enable detailer
-          </label>
-          <div class="axes-body" x-show="detail.enabled">
-            <p class="hint" x-show="detailers.length===0">
-              Drop a YOLO <code>.pt</code> (e.g. <code>face_yolov8n.pt</code>) into
-              <code>models/detailers/</code> and Refresh. Requires <code>pip install ultralytics</code>.
-            </p>
-            <div class="detail-stack">
-              <template x-for="(dm, i) in detail.models" :key="i">
-                <div class="detail-model">
-                  <div class="detail-model-head">
-                    <span class="axis-label" x-text="'Pass ' + (i+1)"></span>
-                    <button class="btn small" type="button" x-show="detail.models.length > 1"
-                            @click="removeDetailModel(i)">Remove</button>
+        <div class="left-foot">
+          <div class="combo" x-data="combo({ name: 'Add LoRA', placeholder: 'Add LoRA', get: () => '', set: v => addLora(v),
+                                       items: () => loras.map(n => ({ value: n, label: loraLabel(n) })) })"
+               @click.outside="open && close()" @keydown.escape="open && ($event.stopPropagation(), close(true))">
+            <button type="button" class="btn" x-ref="btn" @click="toggle()" @keydown="btnKey($event)"
+                    aria-haspopup="listbox" :aria-expanded="open" :aria-label="name">
+              <svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Add LoRA
+            </button>
+            <div class="combo-panel" :class="{up}" :hidden="!open">
+              <input type="text" class="combo-q" x-ref="q" x-model="q" @input="idx = 0; scrollActive()" @keydown="listKey($event)"
+                     placeholder="Search LoRAs…" autocomplete="off" spellcheck="false"
+                     role="combobox" aria-expanded="true" aria-autocomplete="list" :aria-controls="uid + '-list'"
+                     :aria-activedescendant="matches.length ? uid + '-' + idx : ''">
+              <div class="combo-list" role="listbox" :id="uid + '-list'" :aria-label="name" x-ref="list">
+                <template x-for="g in groups" :key="g.name">
+                  <div role="group" :aria-label="g.name">
+                    <div class="combo-group" x-show="g.name" x-text="g.name" aria-hidden="true"></div>
+                    <template x-for="it in g.items" :key="it.value">
+                      <div class="combo-opt" role="option" :id="uid + '-' + it.n"
+                           :class="{active: it.n === idx, sel: it.value === value()}" :aria-selected="it.value === value()"
+                           @mousemove="idx = it.n" @click="choose(it)">
+                        <span x-text="it.label"></span>
+                      </div>
+                    </template>
                   </div>
-                  <select x-model="dm.model">
-                    <template x-for="m in detailerChoices" :key="m"><option :value="m" x-text="m"></option></template>
-                  </select>
-                  <textarea class="autosize" x-model="dm.prompt" rows="1"
-                            x-effect="autogrow($el, dm.prompt)" @input="autogrow($el)"
-                            placeholder="prompt for this model (blank = main prompt)"></textarea>
-                </div>
-              </template>
-              <button class="btn small" type="button" @click="addDetailModel()">+ Add detection model</button>
-            </div>
-            <label class="field">
-              <span>Negative prompt <small>(optional, blank = main negative prompt)</small></span>
-              <textarea class="autosize" x-model="detail.neg" rows="1"
-                        x-effect="autogrow($el, detail.neg)" @input="autogrow($el)"
-                        placeholder="negative prompt for detailer passes"></textarea>
-            </label>
-            <p class="hint">Each model runs in sequence, refining the previous result.</p>
-            <div class="slider">
-              <div class="slider-head"><span>Confidence</span>
-                <input type="number" x-model.number="detail.confidence" min="0.05" max="1" step="0.05"></div>
-              <input type="range" x-model.number="detail.confidence" min="0.05" max="1" step="0.05">
-            </div>
-            <div class="slider">
-              <div class="slider-head"><span>Denoise strength</span>
-                <input type="number" x-model.number="detail.strength" min="0.05" max="1" step="0.05"></div>
-              <input type="range" x-model.number="detail.strength" min="0.05" max="1" step="0.05">
-            </div>
-            <div class="detail-grid">
-              <label class="field"><span>Mask padding</span>
-                <input type="number" x-model.number="detail.padding" min="0" max="256" step="4"></label>
-              <label class="field"><span>Mask blur</span>
-                <input type="number" x-model.number="detail.blur" min="0" max="64" step="1"></label>
-              <label class="field"><span>Mask dilation</span>
-                <input type="number" x-model.number="detail.dilation" min="0" max="64" step="1"></label>
-              <label class="field"><span>Max detections <small>(0 = all)</small></span>
-                <input type="number" x-model.number="detail.maxDet" min="0" max="20" step="1"></label>
-            </div>
-            <label class="chip toggle" x-show="modelType==='Anima'" :class="{on: detail.teacache}">
-              <input type="checkbox" x-model="detail.teacache"> TeaCache in detailer passes</label>
-            <p class="hint" x-show="modelType==='Anima' && detail.teacache">
-              Reuses the main TeaCache threshold and calibration. These small crops form fine
-              detail, so keep the threshold low.</p>
-          </div>
-        </fieldset>
-
-        <fieldset x-show="!sweeping">
-          <legend>Upscaler <small>(after generate)</small></legend>
-          <label class="chip toggle" :class="{on: upscale.enabled}">
-            <input type="checkbox" x-model="upscale.enabled"> Upscale (after generate)
-          </label>
-          <div class="axes-body" x-show="upscale.enabled">
-            <div class="slider">
-              <div class="slider-head"><span>Scale</span>
-                <input type="number" x-model.number="upscale.scale" min="1.0" max="4.0" step="0.5"></div>
-              <input type="range" x-model.number="upscale.scale" min="1.0" max="4.0" step="0.5">
-            </div>
-            <div class="slider">
-              <div class="slider-head"><span>Denoise</span>
-                <input type="number" x-model.number="upscale.denoise" min="0.05" max="0.8" step="0.05"></div>
-              <input type="range" x-model.number="upscale.denoise" min="0.05" max="0.8" step="0.05">
-            </div>
-            <div class="detail-grid">
-              <label class="field"><span>Tile size</span>
-                <input type="number" x-model.number="upscale.tile" min="256" max="2048" step="64"></label>
-              <label class="field"><span>Overlap</span>
-                <input type="number" x-model.number="upscale.overlap" min="0" max="512" step="16"></label>
-            </div>
-            <label class="field"><span>Base upscaler</span>
-              <select x-model="upscale.base">
-                <option value="">Lanczos (soft, use higher denoise)</option>
-                <template x-for="u in upscalers" :key="u"><option :value="u" x-text="u"></option></template>
-              </select></label>
-            <p class="hint" x-show="upscale.base">Sharp base: use low denoise (~0.2) to avoid duplicated subjects.</p>
-            <div class="slider" x-show="!isKrea2 && !isZImage">
-              <div class="slider-head"><span>TeaCache <small>(0 = off)</small></span>
-                <input type="number" x-model.number="upscale.teacache" min="0.0" max="1.0" step="0.05"></div>
-              <input type="range" x-model.number="upscale.teacache" min="0.0" max="1.0" step="0.05">
-            </div>
-            <textarea class="autosize" x-model="upscale.prompt" rows="1"
-                      x-effect="autogrow($el, upscale.prompt)" @input="autogrow($el)"
-                      placeholder="prompt (blank = main prompt)"></textarea>
-            <p class="hint">Uses main prompt when left blank.</p>
-          </div>
-        </fieldset>
-
-        <fieldset>
-          <legend>Size</legend>
-          <p class="hint" x-show="mode==='i2i' || mode==='inpaint'">Defaults to the input image; the image is resized to fit.</p>
-          <p class="hint" x-show="mode==='edit'">Follows the first reference.</p>
-          <p class="hint warn" x-show="krea2RawTooLarge">Krea 2 Raw was trained up to ~1 MP; this size is larger and may lose coherence.</p>
-          <div class="slider">
-            <div class="slider-head"><span>Width</span>
-              <input type="number" x-model.number="form.width" min="256" max="2048" step="64"></div>
-            <input type="range" x-model.number="form.width" min="256" max="2048" step="64">
-          </div>
-          <div class="dim-swap">
-            <button type="button" class="btn small ico" @click="swapDimensions()" title="Swap width and height">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="m3 8 4-4 4 4"/><path d="M7 4v16"/><path d="m21 16-4 4-4-4"/><path d="M17 20V4"/></svg>
-              Swap
-            </button>
-          </div>
-          <div class="slider">
-            <div class="slider-head"><span>Height</span>
-              <input type="number" x-model.number="form.height" min="256" max="2048" step="64"></div>
-            <input type="range" x-model.number="form.height" min="256" max="2048" step="64">
-          </div>
-        </fieldset>
-
-        <fieldset x-show="mode==='i2i' || mode==='inpaint'">
-          <legend>Denoising</legend>
-          <div class="slider">
-            <div class="slider-head"><span>Strength</span>
-              <input type="number" x-model.number="form.strength" min="0.05" max="1" step="0.05"></div>
-            <input type="range" x-model.number="form.strength" min="0.05" max="1" step="0.05">
-          </div>
-        </fieldset>
-
-        <fieldset>
-          <legend>Seed</legend>
-          <div class="seed-row">
-            <input type="number" class="seed-input" x-model.number="form.seed" step="1">
-            <button class="btn icon" title="Recycle last seed" aria-label="Recycle last seed" @click="form.seed = lastSeed >= 0 ? lastSeed : -1">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M7 19H4.815a1.83 1.83 0 0 1-1.57-.881 1.785 1.785 0 0 1-.004-1.784L7.196 9.5"/>
-                <path d="M11 19h8.203a1.83 1.83 0 0 0 1.556-.89 1.784 1.784 0 0 0 0-1.775l-1.226-2.12"/>
-                <path d="m14 16-3 3 3 3"/>
-                <path d="M8.293 13.596 7.196 9.5 3.1 10.598"/>
-                <path d="m9.344 5.811 1.093-1.892A1.83 1.83 0 0 1 11.985 3a1.784 1.784 0 0 1 1.546.888l3.943 6.843"/>
-                <path d="m13.378 9.633 4.096 1.098 1.097-4.096"/></svg>
-            </button>
-            <button class="btn icon" title="Randomize" aria-label="Randomize seed" @click="form.seed = -1">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="3" y="3" width="18" height="18" rx="2"/>
-                <path d="M8 8h.01"/><path d="M16 8h.01"/><path d="M12 12h.01"/><path d="M8 16h.01"/><path d="M16 16h.01"/></svg>
-            </button>
-          </div>
-          <p class="sub">-1 = random</p>
-          <div class="slider batch">
-            <div class="slider-head"><span>Batch count</span>
-              <input type="number" x-model.number="batchCount" min="1" max="16" step="1"></div>
-            <input type="range" x-model.number="batchCount" min="1" max="16" step="1">
-          </div>
-          <p class="sub">Queues N jobs at once. A pinned seed advances by one per image; -1 picks a fresh random seed for each.</p>
-        </fieldset>
-
-        <fieldset x-show="mode==='t2i'">
-          <legend>X / Y / Z sweep</legend>
-          <label class="chip toggle" :class="{on: xyzSweep}">
-            <input type="checkbox" x-model="xyzSweep"> Enable sweep
-          </label>
-          <div class="axes-body" x-show="xyzSweep">
-            <div class="axis">
-              <span class="axis-label">X &middot; columns</span>
-              <select x-model="axes.x.type" @change="clearAxisValues(axes.x)">
-                <template x-for="t in axisTypes" :key="t"><option :value="t" x-text="t" :selected="t === axes.x.type"></option></template>
-              </select>
-              <div class="ms" x-data="{open:false, q:''}" @click.outside="open=false" x-show="axisIsList(axes.x)">
-                <button type="button" class="ms-btn" @click="open=!open; q=''"
-                        x-text="axes.x.list.length ? axes.x.list.join(', ') : 'Select values…'"></button>
-                <div class="ms-panel" x-show="open">
-                  <input type="text" class="ms-q" x-model="q" placeholder="Filter…" autocomplete="off" spellcheck="false"
-                         x-show="axisOptions(axes.x).length > 8" @keydown.escape.stop="open=false">
-                  <template x-for="opt in axisOptions(axes.x)" :key="opt">
-                    <label class="ms-opt" x-show="queryMatches(opt, q)"><input type="checkbox" :value="opt" x-model="axes.x.list"><span x-text="opt"></span></label>
-                  </template>
-                </div>
-              </div>
-              <div class="lora-ac-wrap" x-show="axes.x.type !== 'None' && !axisIsList(axes.x)"
-                   @click.outside="loraAC.open=false">
-                <input type="text" x-model="axes.x.text" :placeholder="axisPlaceholder(axes.x)"
-                       @input="axes.x.type==='Prompt S/R' && loraAutocomplete($el,{key:'x',set:(v)=>axes.x.text=v})"
-                       @keydown="loraKeydown($event)">
-                <ul class="lora-ac" x-show="loraAC.open && loraAC.key==='x'" @mousedown.prevent>
-                  <template x-for="(name, i) in loraAC.items" :key="name">
-                    <li :class="{active: i===loraAC.index}" @click="applyLora(name)"
-                        @mouseenter="loraAC.index=i" x-text="loraLabel(name)"></li>
-                  </template>
-                </ul>
-              </div>
-            </div>
-            <div class="axis">
-              <span class="axis-label">Y &middot; rows</span>
-              <select x-model="axes.y.type" @change="clearAxisValues(axes.y)">
-                <template x-for="t in axisTypes" :key="t"><option :value="t" x-text="t" :selected="t === axes.y.type"></option></template>
-              </select>
-              <div class="ms" x-data="{open:false, q:''}" @click.outside="open=false" x-show="axisIsList(axes.y)">
-                <button type="button" class="ms-btn" @click="open=!open; q=''"
-                        x-text="axes.y.list.length ? axes.y.list.join(', ') : 'Select values…'"></button>
-                <div class="ms-panel" x-show="open">
-                  <input type="text" class="ms-q" x-model="q" placeholder="Filter…" autocomplete="off" spellcheck="false"
-                         x-show="axisOptions(axes.y).length > 8" @keydown.escape.stop="open=false">
-                  <template x-for="opt in axisOptions(axes.y)" :key="opt">
-                    <label class="ms-opt" x-show="queryMatches(opt, q)"><input type="checkbox" :value="opt" x-model="axes.y.list"><span x-text="opt"></span></label>
-                  </template>
-                </div>
-              </div>
-              <div class="lora-ac-wrap" x-show="axes.y.type !== 'None' && !axisIsList(axes.y)"
-                   @click.outside="loraAC.open=false">
-                <input type="text" x-model="axes.y.text" :placeholder="axisPlaceholder(axes.y)"
-                       @input="axes.y.type==='Prompt S/R' && loraAutocomplete($el,{key:'y',set:(v)=>axes.y.text=v})"
-                       @keydown="loraKeydown($event)">
-                <ul class="lora-ac" x-show="loraAC.open && loraAC.key==='y'" @mousedown.prevent>
-                  <template x-for="(name, i) in loraAC.items" :key="name">
-                    <li :class="{active: i===loraAC.index}" @click="applyLora(name)"
-                        @mouseenter="loraAC.index=i" x-text="loraLabel(name)"></li>
-                  </template>
-                </ul>
-              </div>
-            </div>
-            <div class="axis">
-              <span class="axis-label">Z &middot; pages</span>
-              <select x-model="axes.z.type" @change="clearAxisValues(axes.z)">
-                <template x-for="t in axisTypes" :key="t"><option :value="t" x-text="t" :selected="t === axes.z.type"></option></template>
-              </select>
-              <div class="ms" x-data="{open:false, q:''}" @click.outside="open=false" x-show="axisIsList(axes.z)">
-                <button type="button" class="ms-btn" @click="open=!open; q=''"
-                        x-text="axes.z.list.length ? axes.z.list.join(', ') : 'Select values…'"></button>
-                <div class="ms-panel" x-show="open">
-                  <input type="text" class="ms-q" x-model="q" placeholder="Filter…" autocomplete="off" spellcheck="false"
-                         x-show="axisOptions(axes.z).length > 8" @keydown.escape.stop="open=false">
-                  <template x-for="opt in axisOptions(axes.z)" :key="opt">
-                    <label class="ms-opt" x-show="queryMatches(opt, q)"><input type="checkbox" :value="opt" x-model="axes.z.list"><span x-text="opt"></span></label>
-                  </template>
-                </div>
-              </div>
-              <div class="lora-ac-wrap" x-show="axes.z.type !== 'None' && !axisIsList(axes.z)"
-                   @click.outside="loraAC.open=false">
-                <input type="text" x-model="axes.z.text" :placeholder="axisPlaceholder(axes.z)"
-                       @input="axes.z.type==='Prompt S/R' && loraAutocomplete($el,{key:'z',set:(v)=>axes.z.text=v})"
-                       @keydown="loraKeydown($event)">
-                <ul class="lora-ac" x-show="loraAC.open && loraAC.key==='z'" @mousedown.prevent>
-                  <template x-for="(name, i) in loraAC.items" :key="name">
-                    <li :class="{active: i===loraAC.index}" @click="applyLora(name)"
-                        @mouseenter="loraAC.index=i" x-text="loraLabel(name)"></li>
-                  </template>
-                </ul>
+                </template>
+                <div class="combo-empty" x-show="!matches.length">No matches</div>
               </div>
             </div>
           </div>
-        </fieldset>
-
+          <button type="button" class="btn drop-btn" x-show="refAttnShown && !refAttnImage" :class="{dragging: dragKey==='refattn'}"
+                  @click="$refs.refAttnFile.click()"
+                  title="Copy a character, outfit or logo from an image. About 1.4x slower. Not with TeaCache."
+                  @dragover.prevent="dragKey='refattn'" @dragleave="dragKey=null"
+                  @drop.prevent="onDrop($event,'refAttnImage')"><svg class="i" aria-hidden="true"><use href="#i-image"/></svg>Add reference</button>
+          <input type="file" accept="image/*" x-ref="refAttnFile" class="hidden" @change="onFile($event,'refAttnImage')">
+        </div>
+        <div class="box ref-row" x-show="refAttnShown && refAttnImage">
+          <template x-if="refAttnImage"><img :src="refAttnImage" alt="Reference"></template>
+          <div>
+            <span class="box-head">Reference
+              <button type="button" class="link" @click="refAttnImage=null; $refs.refAttnFile.value=''">Clear</button></span>
+            <div class="seg" role="radiogroup" aria-label="Reference placement" @keydown="navGroup($event)">
+              <button role="radio" :aria-checked="form.refPlacement==='side'" :tabindex="form.refPlacement==='side' ? 0 : -1"
+                      title="Copies details; keeps your scene"
+                      :class="{active: form.refPlacement==='side'}" @click="form.refPlacement='side'">Side</button>
+              <button role="radio" :aria-checked="form.refPlacement==='frame'" :tabindex="form.refPlacement==='frame' ? 0 : -1"
+                      title="Copies the pose and framing; your prompt sets the rest"
+                      :class="{active: form.refPlacement==='frame'}" @click="form.refPlacement='frame'">Frame</button>
+            </div>
+          </div>
+        </div>
       </div>
 
-      <!-- output -->
-      <div class="output">
-        <div class="gen-bar">
-          <button class="btn primary generate" x-show="!busy" @click="runGenerate()"
-                  x-text="sweeping ? 'Generate grid' : (batchCount > 1 ? 'Generate ×' + batchCount : 'Generate')"></button>
-          <button class="btn generate cancel" x-show="busy" @click="cancel()" :disabled="cancelling"
-                  x-text="cancelling ? 'Cancelling…' : 'Cancel'"></button>
-          <label class="chip toggle" :class="{on: preview}">
-            <input type="checkbox" x-model="preview"> Live preview
-          </label>
-          <label class="chip toggle" :class="{on: genBlur}"
+      <!-- result -->
+      <div class="mid output">
+        <div class="toolbar">
+          <button class="btn tool t-up" x-show="resultUrl && !sweeping && !busy" @click="openUpscale()">Upscale</button>
+          <button class="btn tool t-box" x-show="resultUrl && !sweeping && !busy" @click="openDetail()">Detail</button>
+          <button class="btn tool t-eye" x-show="xrayAvailable && resultPath && resultUrl && !sweeping && !busy"
+                  :disabled="resultBlurred" @click="openXray({ path: resultPath, url: resultUrl })"
+                  title="See which part of the image each tag drew">X-ray</button>
+          <button class="btn tool t-img" x-show="resultPath && resultUrl && !sweeping && !busy" @click="resultToMode('i2i')">To img2img</button>
+          <span class="grow"></span>
+          <label class="chip" :class="{on: preview}">
+            <input type="checkbox" x-model="preview"> Live preview</label>
+          <label class="chip" :class="{on: genBlur}"
                  title="Blur freshly generated results at or above the rating chosen in Settings → Gallery until clicked. Independent of the gallery blur setting; with this on, results are AI-rated either way.">
-            <input type="checkbox" x-model="genBlur"> Blur NSFW
-          </label>
+            <input type="checkbox" x-model="genBlur"> Blur NSFW</label>
         </div>
-        <div class="canvas" :class="{stack: sweeping, classic: !fitCanvas}">
+        <div class="canvas" :class="{stack: sweeping, actual: !fitImage}">
           <!-- overlaid so a run starting or ending never moves the image -->
           <div class="progress" x-show="busy">
             <div class="bar"><div class="fill" :style="`transform:scaleX(${progressPct / 100})`"></div></div>
@@ -952,6 +318,13 @@
             <div class="result-wrap">
               <img :src="resultUrl" alt="result" :class="{blur: resultBlurred}"
                    @click="genReveal = true">
+              <template x-if="compared && !resultBlurred">
+                <div class="wipe" :style="{'--x': wipe + '%'}">
+                  <img :src="compared?.url" alt="compared result">
+                  <i></i>
+                  <input type="range" min="0" max="100" step="0.1" x-model.number="wipe" aria-label="Compare position">
+                </div>
+              </template>
               <div class="lb-hint hint-pill"
                    x-show="blurOn && resultNsfw">
                 <span class="hint-pill-txt" x-show="resultBlurred"
@@ -976,35 +349,564 @@
           </template>
           <template x-if="!sweeping && !(busy && previewUrl) && !resultUrl"><div class="placeholder">No image yet</div></template>
         </div>
-
-        <!-- shared queue, visible to every device -->
-        <div class="queue" x-show="queue.length">
-          <template x-for="j in queue" :key="j.id">
-            <div class="queue-item" :class="{running: j.status==='running', mine: j.id===myJobId || _myBatchIds.includes(j.id)}">
-              <span class="queue-dot" x-text="j.status==='running' ? '●' : '◷'"></span>
-              <span class="queue-label" x-text="j.label"></span>
-              <span class="queue-prog" x-show="j.status==='running' && runProg.total"
-                    x-text="runProg.step + '/' + runProg.total"></span>
-              <button class="queue-x" @click="cancel(j.id)" title="Cancel" aria-label="Cancel job">✕</button>
+        <div class="under">
+          <div class="info" :class="{err: (sweeping ? xyzInfo : info).startsWith('Error')}"
+               x-text="sweeping ? xyzInfo : info" :title="sweeping ? xyzInfo : info"></div>
+          <label class="chip" :class="{on: timelineOpen}" x-show="slgAvailable && !sweeping">
+            <input type="checkbox" x-model="timelineOpen" @change="pane='image'"> Timeline</label>
+          <label class="chip" :class="{on: compared}" x-show="session.length > 1 && !sweeping">
+            <input type="checkbox" :checked="compared" @change="setCompare($el.checked)"> Compare</label>
+        </div>
+        <div class="cmp" x-show="compared">
+          <template x-for="d in compareRows" :key="d.label">
+            <div><span x-text="d.a"></span><b x-text="d.label"></b><span x-text="d.b"></span></div>
+          </template>
+        </div>
+        <!-- the run as steps: drag a window's ends, or the whole window -->
+        <div class="timeline" x-show="timelineShown" x-effect="timelineShown && loadTimeline(timelineQuery)"
+             @pointermove="tlMove($event)" @pointerup="tlUp()" @pointercancel="tlUp()">
+          <p class="hint" x-show="!timelineSteps" x-text="form.scheduler === 'oss' ? 'OSS makes its schedule on the first run.'
+                                                        : `No ${form.scheduler} schedule at ${form.steps} steps.`"></p>
+          <div class="tl-row tl-noise" x-show="timelineSteps">
+            <span><b>Noise</b> <small x-text="timelineSteps + ' steps'"></small></span>
+            <div class="tl-track" x-ref="tlTrack">
+              <template x-for="b in timelineBands" :key="b.name">
+                <i class="tl-band" :style="{left: b.at / timelineSteps * 100 + '%'}" x-text="b.name"></i>
+              </template>
+              <svg :view-box.camel="`0 0 ${timelineSteps || 1} 1`" preserveAspectRatio="none" aria-hidden="true">
+                <path class="tl-ticks" :d="timelineTicks"/>
+                <path class="tl-curve" :d="timelineCurve"/>
+              </svg>
+            </div>
+          </div>
+          <template x-for="r in timelineRows" :key="r.key">
+            <div class="tl-row" :class="{off: !r.on}">
+              <span><b x-text="r.name"></b> <small x-show="r.on && r.q > r.p" x-text="r.p + 1 + ' to ' + r.q"></small></span>
+              <div class="tl-track">
+                <div class="tl-clip" :class="[r.key, {move: r.from && r.to}]" @pointerdown="r.from && r.to && tlDown($event, r, 'move')"
+                     :style="{left: r.p / timelineSteps * 100 + '%', width: Math.max(0, r.q - r.p) / timelineSteps * 100 + '%'}">
+                  <template x-for="e in ['from', 'to'].filter(e => r[e])" :key="e">
+                    <button type="button" class="tl-end" :class="e" role="slider" @pointerdown.stop="tlDown($event, r, e)"
+                            :aria-label="r.name + (e === 'from' ? ' start' : ' end')" :aria-valuetext="r[e].get() + ''"
+                            :aria-valuenow="e === 'from' ? r.p : r.q" aria-valuemin="0" :aria-valuemax="timelineSteps"
+                            @keydown.left.prevent="tlNudge(r, e, -1)" @keydown.right.prevent="tlNudge(r, e, 1)"></button>
+                  </template>
+                  <span class="cut" x-text="r.text"></span>
+                </div>
+              </div>
             </div>
           </template>
+          <div class="tl-head" x-show="busy && progress.total">
+            <i :style="{left: progress.step / progress.total * 100 + '%'}"></i></div>
         </div>
-        <div class="batch-strip" x-show="batchResults.length > 1 && !sweeping">
-          <template x-for="(b, i) in batchResults" :key="b.url">
-            <button type="button" class="batch-thumb" :class="{sel: resultUrl === b.url}"
-                    @click="resultUrl = b.url; lastSeed = b.seed; resultPath = b.path; genReveal = false"
-                    :aria-label="'Show batch image ' + (i + 1)">
-              <img :src="b.url" :class="{blur: batchBlurred(b)}" alt="" loading="lazy">
-            </button>
+        <div class="strip" x-show="session.length && !sweeping" @wheel.prevent="$el.scrollLeft += $event.deltaY || $event.deltaX">
+          <template x-for="r in runs" :key="r.id">
+            <section class="run">
+              <div class="run-head">
+                <h2 :title="r.text">
+                  <span x-show="!r.changes.length" x-text="r.title"></span>
+                  <template x-for="c in r.changes" :key="c.label">
+                    <span class="chg"><i x-text="c.label"></i> <span x-text="c.a"></span> <s x-text="c.b"></s></span>
+                  </template>
+                </h2>
+                <p><span x-text="r.when"></span>
+                  <button type="button" class="link" x-show="r.full" @click="useRun(r)">Use settings</button></p>
+              </div>
+              <template x-for="b in r.images" :key="b.url">
+                <button type="button" class="strip-thumb" :class="{sel: resultUrl === b.url, right: compared?.url === b.url}" @click="pickResult(b)"
+                        :aria-label="(compared ? 'Compare with seed ' : 'Show image, seed ') + b.seed" :title="'Seed ' + b.seed">
+                  <img :src="b.path ? '/api/thumb?path=' + encodeURIComponent(b.path) : b.url" :class="{blur: batchBlurred(b)}" alt="" loading="lazy">
+                </button>
+              </template>
+            </section>
           </template>
         </div>
-        <div class="info" :class="{err: (sweeping ? xyzInfo : info).startsWith('Error')}"
-             x-text="sweeping ? xyzInfo : info"></div>
-        <button class="btn small wide" x-show="resultUrl && !sweeping && !busy" @click="openUpscale()">Upscale</button>
-        <button class="btn small wide" x-show="resultUrl && !sweeping && !busy" @click="openDetail()">Detail</button>
-        <button class="btn small wide" x-show="xrayAvailable && resultPath && resultUrl && !sweeping && !busy"
-                :disabled="resultBlurred" @click="openXray({ path: resultPath, url: resultUrl })"
-                title="See which part of the image each tag drew">X-ray</button>
+      </div>
+
+      <!-- settings -->
+      <div class="pane right">
+        <details class="sec" :open="sec.sampling" @toggle="sec.sampling = $el.open; resizeTextareas()">
+          <summary><span>Sampling</span><em x-show="!sec.sampling" x-text="`${form.sampler}, ${form.steps} steps`" :title="`${form.sampler}, ${form.steps} steps`"></em></summary>
+          <div class="sec-body">
+            <div class="combo row" x-data="combo({ name: 'Sampler', items: () => samplerItems, get: () => form.sampler, set: v => form.sampler = v })"
+                 @click.outside="open && close()" @keydown.escape="open && ($event.stopPropagation(), close(true))">
+              <button type="button" class="combo-btn" x-ref="btn" @click="toggle()" @keydown="btnKey($event)"
+                      aria-haspopup="listbox" :aria-expanded="open" :aria-label="name + ': ' + label">
+                <span class="combo-lab">Sampler</span>
+                <span class="combo-val" x-text="label"></span>
+              </button>
+              <div class="combo-panel" :class="{up}" :hidden="!open">
+                <input type="text" class="combo-q" x-ref="q" x-model="q" @input="idx = 0; scrollActive()" @keydown="listKey($event)"
+                       placeholder="Search samplers…" autocomplete="off" spellcheck="false"
+                       role="combobox" aria-expanded="true" aria-autocomplete="list" :aria-controls="uid + '-list'"
+                       :aria-activedescendant="matches.length ? uid + '-' + idx : ''">
+                <div class="combo-list" role="listbox" :id="uid + '-list'" :aria-label="name" x-ref="list">
+                  <template x-for="g in groups" :key="g.name">
+                    <div role="group" :aria-label="g.name">
+                      <div class="combo-group" x-show="g.name" x-text="g.name" aria-hidden="true"></div>
+                      <template x-for="it in g.items" :key="it.value">
+                        <div class="combo-opt" role="option" :id="uid + '-' + it.n"
+                             :class="{active: it.n === idx, sel: it.value === value()}" :aria-selected="it.value === value()"
+                             @mousemove="idx = it.n" @click="choose(it)">
+                          <span x-text="it.label"></span>
+                        </div>
+                      </template>
+                    </div>
+                  </template>
+                  <div class="combo-empty" x-show="!matches.length">No matches</div>
+                </div>
+              </div>
+            </div>
+            <div class="combo row" x-data="combo({ name: 'Scheduler', items: () => schedulerItems, get: () => form.scheduler, set: v => form.scheduler = v })"
+                 @click.outside="open && close()" @keydown.escape="open && ($event.stopPropagation(), close(true))">
+              <button type="button" class="combo-btn" x-ref="btn" @click="toggle()" @keydown="btnKey($event)"
+                      aria-haspopup="listbox" :aria-expanded="open" :aria-label="name + ': ' + label">
+                <span class="combo-lab">Scheduler</span>
+                <span class="combo-val" x-text="label"></span>
+              </button>
+              <div class="combo-panel" :class="{up}" :hidden="!open">
+                <input type="text" class="combo-q" x-ref="q" x-model="q" @input="idx = 0; scrollActive()" @keydown="listKey($event)"
+                       placeholder="Search schedulers…" autocomplete="off" spellcheck="false"
+                       role="combobox" aria-expanded="true" aria-autocomplete="list" :aria-controls="uid + '-list'"
+                       :aria-activedescendant="matches.length ? uid + '-' + idx : ''">
+                <div class="combo-list" role="listbox" :id="uid + '-list'" :aria-label="name" x-ref="list">
+                  <template x-for="g in groups" :key="g.name">
+                    <div role="group" :aria-label="g.name">
+                      <div class="combo-group" x-show="g.name" x-text="g.name" aria-hidden="true"></div>
+                      <template x-for="it in g.items" :key="it.value">
+                        <div class="combo-opt" role="option" :id="uid + '-' + it.n"
+                             :class="{active: it.n === idx, sel: it.value === value()}" :aria-selected="it.value === value()"
+                             @mousemove="idx = it.n" @click="choose(it)">
+                          <span x-text="it.label"></span>
+                        </div>
+                      </template>
+                    </div>
+                  </template>
+                  <div class="combo-empty" x-show="!matches.length">No matches</div>
+                </div>
+              </div>
+            </div>
+            <div class="oss-panel" x-show="modelType==='Anima' && mode==='t2i' && form.scheduler==='oss'" x-effect="checkOssStatus()">
+              <p class="hint" x-show="ossCalibrated === true">
+                ✓ Calibrated for <span x-text="form.steps"></span> steps @
+                <span x-text="form.width + '×' + form.height"></span>, shift <span x-text="form.shift"></span>.
+              </p>
+              <p class="hint" x-show="ossCalibrated === false">
+                Not calibrated for this steps / size / shift. <strong>Generate</strong> will run a one-time calibration first, or do it now:
+              </p>
+              <button class="btn" type="button" @click="calibrateOss()" :disabled="busy"
+                      x-text="calibrating ? 'Calibrating…' : (ossCalibrated ? 'Re-calibrate' : 'Calibrate now')"></button>
+              <p class="sub" x-show="ossInfo" x-text="ossInfo"></p>
+              <p class="sub">One-time per steps / size / shift; uses the current prompt &amp; CFG and runs a dense teacher pass.</p>
+            </div>
+            <div class="slider">
+              <div class="slider-head"><span>Steps</span>
+                <input type="number" x-model.number="form.steps" min="1" max="150" step="1"></div>
+              <input type="range" x-model.number="form.steps" min="1" max="150" step="1" aria-label="Steps">
+            </div>
+            <div class="two">
+              <div class="slider" x-show="!isKleinDistilled"
+                   :title="isKrea2 ? 'Krea\'s documented guidance g is g + 1 here (Krea 4.5 = 5.5). 1 skips the negative-prompt pass.'
+                         : isMoss ? 'MOSS-Image\'s own CFG (3) is used as is. 1 skips the negative-prompt pass.'
+                         : isZImage ? 'Z-Image\'s documented guidance g is g + 1 here (Base 4 = 5). 1 skips the negative-prompt pass.' : null">
+                <div class="slider-head"><span>CFG scale</span>
+                  <input type="number" x-model.number="form.cfg" min="1" max="30" step="0.5"></div>
+                <input type="range" x-model.number="form.cfg" min="1" max="30" step="0.5" aria-label="CFG scale">
+              </div>
+              <div class="slider" x-show="isFlowModel">
+                <div class="slider-head"><span>Shift</span>
+                  <input type="number" x-model.number="form.shift" min="1" max="9" step="0.1" :disabled="!shiftHonored"></div>
+                <input type="range" x-model.number="form.shift" min="1" max="9" step="0.1" :disabled="!shiftHonored" aria-label="Shift">
+              </div>
+            </div>
+            <p class="sub" x-show="isFlowModel && !shiftHonored">Shift is set by the <span x-text="form.scheduler"></span> scheduler.</p>
+          </div>
+        </details>
+        <details class="sec" :open="sec.size" @toggle="sec.size = $el.open; resizeTextareas()">
+          <summary><span>Size and seed</span><em x-show="!sec.size" x-text="`${form.width} × ${form.height}, ${form.seed < 0 ? 'random' : form.seed}`" :title="`${form.width} × ${form.height}, ${form.seed < 0 ? 'random' : form.seed}`"></em></summary>
+          <div class="sec-body">
+            <p class="sub" x-show="mode==='i2i' || mode==='inpaint'">Starts at the input image's size</p>
+            <p class="sub" x-show="mode==='edit'">Follows the first reference</p>
+            <div class="dims">
+              <div class="slider">
+                <div class="slider-head"><span>W</span>
+                  <input type="number" x-model.number="form.width" min="256" max="2048" step="64"></div>
+                <input type="range" x-model.number="form.width" min="256" max="2048" step="64" aria-label="W">
+              </div>
+              <button type="button" class="btn icon" @click="swapDimensions()" title="Swap width and height" aria-label="Swap width and height"><svg class="i" aria-hidden="true"><use href="#i-swap"/></svg></button>
+              <div class="slider">
+                <div class="slider-head"><span>H</span>
+                  <input type="number" x-model.number="form.height" min="256" max="2048" step="64"></div>
+                <input type="range" x-model.number="form.height" min="256" max="2048" step="64" aria-label="H">
+              </div>
+            </div>
+            <p class="hint warn" x-show="krea2RawTooLarge">Krea 2 Raw was trained up to ~1 MP; this size is larger and may lose coherence.</p>
+            <div class="seed-row">
+              <label class="field row"><span>Seed</span>
+                <input type="number" class="seed-input" :value="form.seed < 0 ? '' : form.seed" step="1" min="0" placeholder="Random"
+                       @input="form.seed = $event.target.value === '' ? -1 : Number($event.target.value)"></label>
+              <button class="btn icon" title="Reuse last seed" aria-label="Reuse last seed" @click="form.seed = lastSeed >= 0 ? lastSeed : -1">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M7 19H4.815a1.83 1.83 0 0 1-1.57-.881 1.785 1.785 0 0 1-.004-1.784L7.196 9.5"/>
+                <path d="M11 19h8.203a1.83 1.83 0 0 0 1.556-.89 1.784 1.784 0 0 0 0-1.775l-1.226-2.12"/>
+                <path d="m14 16-3 3 3 3"/>
+                <path d="M8.293 13.596 7.196 9.5 3.1 10.598"/>
+                <path d="m9.344 5.811 1.093-1.892A1.83 1.83 0 0 1 11.985 3a1.784 1.784 0 0 1 1.546.888l3.943 6.843"/>
+                <path d="m13.378 9.633 4.096 1.098 1.097-4.096"/></svg>
+              </button>
+              <button class="btn icon" title="Random seed" aria-label="Random seed" @click="form.seed = -1">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="2"/>
+                <path d="M8 8h.01"/><path d="M16 8h.01"/><path d="M12 12h.01"/><path d="M8 16h.01"/><path d="M16 16h.01"/></svg>
+              </button>
+            </div>
+            <div class="slider phone-only">
+              <div class="slider-head"><span>Batch count</span>
+                <input type="number" x-model.number="batchCount" min="1" max="16" step="1"></div>
+              <input type="range" x-model.number="batchCount" min="1" max="16" step="1" aria-label="Batch count">
+            </div>
+          </div>
+        </details>
+        <details class="sec" x-show="slgAvailable" :open="sec.guidance" @toggle="sec.guidance = $el.open; resizeTextareas()">
+          <summary><span>Guidance</span><em x-show="!sec.guidance" x-text="guidanceActive.join(', ') || 'Off'" :title="guidanceActive.join(', ') || 'Off'"></em></summary>
+          <div class="sec-body">
+            <div class="slider" x-show="slgAvailable"
+                 title="Skip Layer Guidance. 0 = off. Adds a model pass per step in the window.">
+              <div class="slider-head"><span>SLG scale</span>
+                <input type="number" x-model.number="form.slgScale" min="0" max="10" step="0.1"></div>
+              <input type="range" x-model.number="form.slgScale" min="0" max="10" step="0.1" aria-label="SLG scale">
+            </div>
+            <label class="field row" x-show="slgAvailable && (form.slgScale > 0 || sweepsAxis('SLG Scale')) && !sweepsAxis('SLG Blocks')"
+                   title="Transformer blocks (0-based) the extra positive-prompt pass skips. MOSS-Image's 24 is its authors' usage example, not a tuned setting. On Anima, 14, 18, 24 at window 0.6 to 0.8 kept the composition and added the most detail across 9 seeds.">
+              <span>SLG blocks</span>
+              <input type="text" x-model="form.slgLayers" inputmode="numeric" :placeholder="isMoss ? 'off, try 24' : 'off, try 14'" autocomplete="off" spellcheck="false">
+            </label>
+            <label class="field row" x-show="slgAvailable"
+                   title="Transformer blocks (0-based) the negative-prompt pass skips inside the skip window, at no extra cost. MOSS-Image's reference skips block 22. Leave empty to skip none.">
+              <span>Uncond skip blocks</span>
+              <input type="text" x-model="form.uncondSkip" inputmode="numeric" :placeholder="isMoss ? 'none, try 22' : 'none'" autocomplete="off" spellcheck="false">
+            </label>
+            <label class="field row" x-show="modelType==='Anima'"
+                   title="Share of steps moves in σ whenever the scheduler or step count changes. σ stays put.">
+              <span>Skip window by</span>
+              <select x-model="form.slgUnit">
+                <option value="steps">share of steps</option>
+                <option value="sigma">noise level (σ)</option>
+              </select>
+            </label>
+            <div class="two" x-show="slgBySigma"
+                 title="Noise levels where SLG and the uncond skip are active. σ runs from 1 (pure noise) down to 0. Outside it the run uses normal CFG.">
+              <label class="field row"><span>From σ</span>
+                <input type="number" x-model.number="form.slgSigmaHi" min="0" max="1" step="0.005"></label>
+              <label class="field row"><span>Down to σ</span>
+                <input type="number" x-model.number="form.slgSigmaLo" min="0" max="1" step="0.005"></label>
+            </div>
+            <div class="two" x-show="slgAvailable && !slgBySigma"
+                 title="Fractions of the sampling run where SLG and the uncond skip are active. Outside it the run uses normal CFG. 0 / 1 = every step.">
+              <label class="field row"><span>Skip start</span>
+                <input type="number" x-model.number="form.slgStart" min="0" max="1" step="0.05"></label>
+              <label class="field row"><span>Skip stop</span>
+                <input type="number" x-model.number="form.slgStop" min="0" max="1" step="0.05"></label>
+            </div>
+            <div class="slider" x-show="modelType==='Anima'">
+              <label class="chip toggle" :class="{on: form.fdgOn}"
+                     title="Weaker coarse guidance below σ 0.90, full guidance for fine detail. Same speed.">
+                <input type="checkbox" x-model="form.fdgOn"> Frequency guidance</label>
+              <div x-show="form.fdgOn">
+                <div class="slider-head"><span>coarse CFG ×</span>
+                  <input type="number" x-model.number="form.fdgLow" min="0.2" max="1" step="0.05"></div>
+                <input type="range" x-model.number="form.fdgLow" min="0.2" max="1" step="0.05" aria-label="coarse CFG ×">
+              </div>
+            </div>
+            <div class="slider" x-show="isRewardSampler">
+              <label class="chip toggle" :class="{on: form.rewardNeg}"
+                     title="The reward pick also scores against negative-prompt tags the WD tagger finds">
+                <input type="checkbox" x-model="form.rewardNeg"> Avoid negative tags</label>
+            </div>
+          </div>
+        </details>
+        <details class="sec" :open="sec.speed" @toggle="sec.speed = $el.open; resizeTextareas()">
+          <summary><span>Speed</span><em x-show="!sec.speed" x-text="speedActive.join(', ') || 'Off'" :title="speedActive.join(', ') || 'Off'"></em></summary>
+          <div class="sec-body">
+            <div class="slider" x-show="modelType==='Anima'">
+              <label class="chip toggle" :class="{on: form.lowresOn}"
+                     title="~1.5x faster; changes the image for a given seed. Not with CUDA Graphs or torch.compile.">
+                <input type="checkbox" x-model="form.lowresOn"> Half-res layout steps</label>
+              <div x-show="form.lowresOn">
+                <div class="slider-head"><span>until σ</span>
+                  <input type="number" x-model.number="form.lowresSigma" min="0.8" max="0.99" step="0.01"></div>
+                <input type="range" x-model.number="form.lowresSigma" min="0.8" max="0.99" step="0.01" aria-label="until σ">
+              </div>
+            </div>
+            <div class="slider" x-show="lowresCalShown">
+              <label class="chip toggle" :class="{on: form.lowresCal}"
+                     title="Model sees a calibrated noise level in half-res steps">
+                <input type="checkbox" x-model="form.lowresCal"> Calibrated half-res</label>
+            </div>
+            <div class="slider" x-show="isRewardSampler">
+              <label class="chip toggle" :class="{on: form.rewardFast}"
+                     title="Previews each particle in 3 model calls instead of 6: faster, a few picks change">
+                <input type="checkbox" x-model="form.rewardFast"> Fast reward read</label>
+            </div>
+            <div class="slider" x-show="modelType==='Anima'">
+              <label class="chip toggle" :class="{on: form.teacacheOn}"
+                     title="Faster sampling. Reuses the model's output on steps where little changes.">
+                <input type="checkbox" x-model="form.teacacheOn"> TeaCache</label>
+              <div x-show="form.teacacheOn">
+                <div class="slider-head" title="Skips transformer work on low-change steps. Higher skips more: faster, lower fidelity.&#10;&#10;Input drift: the safe value depends on sampler and steps. High step counts with single-step or secant samplers stay near-lossless up to ~0.3 to 0.5; few-step multistep samplers (dpmpp_2m) need 0.01 or less.&#10;&#10;Output change: the predicted relative output change allowed to build up before a recompute. 0.05 is the paper default, 0.02 conservative, 0.10 aggressive."><span>TeaCache threshold</span>
+                  <input type="number" x-model.number="form.teacache" min="0.005" max="1.0" step="0.005"></div>
+                <input type="range" x-model.number="form.teacache" min="0.005" max="1.0" step="0.005" aria-label="TeaCache threshold">
+                <div class="slider-head" title="Steps below this noise level always run (0 = off). Late steps drift least, so an unguarded cache skips the very steps that clear the last noise and leaves grain. cogent3_pump_rate + pump_taper at 50 steps is clean at raw 0.8 with 0.45."><span>Never skip below σ</span>
+                  <input type="number" x-model.number="form.teacacheFloor" min="0" max="1" step="0.05"></div>
+                <input type="range" x-model.number="form.teacacheFloor" min="0" max="1" step="0.05" aria-label="Never skip below σ">
+                <label class="field row" title="Input drift adds up how much the block input changes per step. Output change adds up the model's own predicted output change; on Anima it measured worse at matched skip counts.">
+                  <span>Decision rule</span>
+                  <select x-model="form.teacacheRule">
+                    <option value="drift">Input drift (TeaCache)</option>
+                    <option value="easy">Output change (EasyCache)</option>
+                  </select></label>
+                <label class="chip toggle" :class="{on: form.teacacheCalibrated}" x-show="form.teacacheRule === 'drift'"
+                       title="Maps the threshold through the fitted curve (Settings → TeaCache) so it tracks true per-step change. Re-tune the threshold after switching.">
+                  <input type="checkbox" x-model="form.teacacheCalibrated"> Calibrated coefficients</label>
+                <label class="field row" title="How skipped steps extend the cached result. HiCache follows curved paths the linear forecast overshoots and is better with ancestral samplers; on plain euler TaylorSeer is slightly closer to the uncached image.">
+                  <span>Forecast basis</span>
+                  <select x-model="form.teacacheForecast">
+                    <option value="hermite">HiCache (Hermite)</option>
+                    <option value="taylor">TaylorSeer (linear)</option>
+                  </select></label>
+              </div>
+            </div>
+            <div class="slider" x-show="modelType==='SD/SDXL'">
+              <label class="chip toggle" :class="{on: form.deepcacheOn}">
+                <input type="checkbox" x-model="form.deepcacheOn"> DeepCache <span class="help-tip" title="Reuses the UNet's deep features on some steps. Every step still runs the model, but cached steps only run its shallow (detail) layers. SD/SDXL only.&#10;&#10;It can be combined with EWMA forecasting, since they save time in different ways. With both on, a cached feature can span a forecast step and be a little staler than with DeepCache alone.&#10;&#10;It also speeds up the detailer and upscaler passes.">(?)</span></label>
+              <div x-show="form.deepcacheOn">
+                <div class="slider-head" title="Runs the full UNet every Nth step and reuses its deep features on the others. 2 is a near-lossless 1.5 to 1.8x speedup; 3 and up trade more quality for speed."><span>DeepCache interval</span>
+                  <input type="number" x-model.number="form.deepcache" min="2" max="5" step="1"></div>
+                <input type="range" x-model.number="form.deepcache" min="2" max="5" step="1" aria-label="DeepCache interval">
+              </div>
+            </div>
+            <div class="slider">
+              <label class="chip toggle" :class="{on: form.forecastOn}">
+                <input type="checkbox" x-model="form.forecastOn"> EWMA forecasting <span class="help-tip" title="Skips the whole model on a share of the low-noise steps, which begin partway through the run, and uses an exponentially weighted moving average of the model's earlier outputs in their place. The first and last step always run. A higher share is faster but softens fine detail, and it changes the image for a given seed. It also speeds up the detailer and upscaler passes.&#10;&#10;It works with DeepCache, TeaCache, half-res and SLG. The Anima reward samplers (cogent3_reward and the other _reward samplers) can't be used with it. Shifted flow schedules such as FLUX.2 keep most steps above &quot;below σ&quot;, so raise it there to see a speedup.">(?)</span></label>
+              <div x-show="form.forecastOn">
+                <div class="slider-head"><span>share of steps</span>
+                  <input type="number" x-model.number="form.forecastRatio" min="0.1" max="0.6" step="0.05"></div>
+                <input type="range" x-model.number="form.forecastRatio" min="0.1" max="0.6" step="0.05" aria-label="share of steps">
+                <div class="slider-head"><span>below σ</span>
+                  <input type="number" x-model.number="form.forecastSigma" min="0.3" max="0.95" step="0.05"></div>
+                <input type="range" x-model.number="form.forecastSigma" min="0.3" max="0.95" step="0.05" aria-label="below σ">
+              </div>
+            </div>
+          </div>
+        </details>
+        <details class="sec" x-show="!sweeping" :open="sec.after" @toggle="sec.after = $el.open; resizeTextareas()">
+          <summary><span>After generate</span><em x-show="!sec.after" x-text="afterActive.join(', ') || 'Off'" :title="afterActive.join(', ') || 'Off'"></em></summary>
+          <div class="sec-body">
+            <label class="chip toggle" :class="{on: detail.enabled}">
+              <input type="checkbox" x-model="detail.enabled"> Detailer</label>
+            <div class="axes-body" x-show="detail.enabled">
+              <p class="hint" x-show="detailers.length===0">
+                Drop a YOLO <code>.pt</code> (e.g. <code>face_yolov8n.pt</code>) into
+                <code>models/detailers/</code> and Refresh. Requires <code>pip install ultralytics</code>.
+              </p>
+              <div class="detail-stack">
+                <template x-for="(dm, i) in detail.models" :key="i">
+                  <div class="detail-model">
+                    <div class="detail-model-head">
+                      <span class="axis-label" x-text="'Pass ' + (i+1)"></span>
+                      <button class="btn small" type="button" x-show="detail.models.length > 1"
+                              @click="removeDetailModel(i)">Remove</button>
+                    </div>
+                    <select x-model="dm.model">
+                      <template x-for="m in detailerChoices" :key="m"><option :value="m" x-text="m"></option></template>
+                    </select>
+                    <textarea class="autosize" x-model="dm.prompt" rows="1"
+                              x-effect="autogrow($el, dm.prompt)" @input="autogrow($el)"
+                              placeholder="prompt for this model (blank = main prompt)"></textarea>
+                  </div>
+                </template>
+                <button class="btn small" type="button" @click="addDetailModel()">+ Add detection model</button>
+              </div>
+              <label class="field">
+                <span>Detailer negative prompt</span>
+                <textarea class="autosize" x-model="detail.neg" rows="1"
+                          x-effect="autogrow($el, detail.neg)" @input="autogrow($el)"
+                          placeholder="blank = main negative prompt"></textarea>
+              </label>
+              <div class="slider">
+                <div class="slider-head"><span>Confidence</span>
+                  <input type="number" x-model.number="detail.confidence" min="0.05" max="1" step="0.05"></div>
+                <input type="range" x-model.number="detail.confidence" min="0.05" max="1" step="0.05">
+              </div>
+              <div class="slider">
+                <div class="slider-head"><span>Denoise strength</span>
+                  <input type="number" x-model.number="detail.strength" min="0.05" max="1" step="0.05"></div>
+                <input type="range" x-model.number="detail.strength" min="0.05" max="1" step="0.05">
+              </div>
+              <div class="two">
+                <label class="field row"><span>Mask padding</span>
+                  <input type="number" x-model.number="detail.padding" min="0" max="256" step="4"></label>
+                <label class="field row"><span>Mask blur</span>
+                  <input type="number" x-model.number="detail.blur" min="0" max="64" step="1"></label>
+                <label class="field row"><span>Dilation</span>
+                  <input type="number" x-model.number="detail.dilation" min="0" max="64" step="1"></label>
+                <label class="field row" title="0 = all"><span>Max found</span>
+                  <input type="number" x-model.number="detail.maxDet" min="0" max="20" step="1"></label>
+              </div>
+              <label class="chip toggle" x-show="modelType==='Anima'" :class="{on: detail.teacache}"
+                     title="Reuses the main TeaCache threshold and calibration. These small crops form fine detail, so keep the threshold low.">
+                <input type="checkbox" x-model="detail.teacache"> TeaCache in detailer passes</label>
+            </div>
+            <label class="chip toggle" :class="{on: upscale.enabled}">
+              <input type="checkbox" x-model="upscale.enabled"> Upscaler</label>
+            <div class="axes-body" x-show="upscale.enabled">
+              <div class="slider">
+                <div class="slider-head"><span>Scale</span>
+                  <input type="number" x-model.number="upscale.scale" min="1.0" max="4.0" step="0.5"></div>
+                <input type="range" x-model.number="upscale.scale" min="1.0" max="4.0" step="0.5">
+              </div>
+              <div class="slider">
+                <div class="slider-head"><span>Denoise</span>
+                  <input type="number" x-model.number="upscale.denoise" min="0.05" max="0.8" step="0.05"></div>
+                <input type="range" x-model.number="upscale.denoise" min="0.05" max="0.8" step="0.05">
+              </div>
+              <div class="two">
+                <label class="field row"><span>Tile size</span>
+                  <input type="number" x-model.number="upscale.tile" min="256" max="2048" step="64"></label>
+                <label class="field row"><span>Overlap</span>
+                  <input type="number" x-model.number="upscale.overlap" min="0" max="512" step="16"></label>
+              </div>
+              <label class="field row"><span>Base</span>
+                <select x-model="upscale.base">
+                  <option value="">Lanczos (soft, use higher denoise)</option>
+                  <template x-for="u in upscalers" :key="u"><option :value="u" x-text="u"></option></template>
+                </select></label>
+              <p class="hint" x-show="upscale.base">Sharp base: use low denoise (~0.2) to avoid duplicated subjects.</p>
+              <div class="slider" x-show="!isKrea2 && !isZImage">
+                <div class="slider-head"><span>TeaCache</span>
+                  <input type="number" x-model.number="upscale.teacache" min="0.0" max="1.0" step="0.05"></div>
+                <input type="range" x-model.number="upscale.teacache" min="0.0" max="1.0" step="0.05">
+              </div>
+              <textarea class="autosize" x-model="upscale.prompt" rows="1"
+                        x-effect="autogrow($el, upscale.prompt)" @input="autogrow($el)"
+                        placeholder="blank = main prompt"></textarea>
+            </div>
+          </div>
+        </details>
+        <details class="sec" x-show="mode==='t2i'" :open="sec.sweep" @toggle="sec.sweep = $el.open; resizeTextareas()">
+          <summary><span>X / Y / Z sweep</span><em x-show="!sec.sweep" x-text="xyzSweep ? 'On' : 'Off'" :title="xyzSweep ? 'On' : 'Off'"></em></summary>
+          <div class="sec-body">
+            <label class="chip toggle" :class="{on: xyzSweep}">
+              <input type="checkbox" x-model="xyzSweep"> Run as a grid</label>
+            <div class="axes-body" x-show="xyzSweep">
+              <div class="axis">
+                <span class="axis-label">X &middot; columns</span>
+                <select x-model="axes.x.type" @change="clearAxisValues(axes.x)">
+                  <template x-for="t in axisTypes" :key="t"><option :value="t" x-text="t" :selected="t === axes.x.type"></option></template>
+                </select>
+                <div class="ms" x-data="{open:false, q:''}" @click.outside="open=false" x-show="axisIsList(axes.x)">
+                  <button type="button" class="ms-btn" @click="open=!open; q=''"
+                          x-text="axes.x.list.length ? axes.x.list.join(', ') : 'Select values…'"></button>
+                  <div class="ms-panel" x-show="open">
+                    <input type="text" class="ms-q" x-model="q" placeholder="Filter…" autocomplete="off" spellcheck="false"
+                           x-show="axisOptions(axes.x).length > 8" @keydown.escape.stop="open=false">
+                    <template x-for="opt in axisOptions(axes.x)" :key="opt">
+                      <label class="ms-opt" x-show="queryMatches(opt, q)"><input type="checkbox" :value="opt" x-model="axes.x.list"><span x-text="opt"></span></label>
+                    </template>
+                  </div>
+                </div>
+                <div class="lora-ac-wrap" x-show="axes.x.type !== 'None' && !axisIsList(axes.x)"
+                     @click.outside="loraAC.open=false">
+                  <input type="text" x-model="axes.x.text" :placeholder="axisPlaceholder(axes.x)"
+                         @input="axes.x.type==='Prompt S/R' && loraAutocomplete($el,{key:'x',set:(v)=>axes.x.text=v})"
+                         @keydown="loraKeydown($event)">
+                  <ul class="lora-ac" x-show="loraAC.open && loraAC.key==='x'" @mousedown.prevent>
+                    <template x-for="(name, i) in loraAC.items" :key="name">
+                      <li :class="{active: i===loraAC.index}" @click="applyLora(name)"
+                          @mouseenter="loraAC.index=i" x-text="loraLabel(name)"></li>
+                    </template>
+                  </ul>
+                </div>
+              </div>
+              <div class="axis">
+                <span class="axis-label">Y &middot; rows</span>
+                <select x-model="axes.y.type" @change="clearAxisValues(axes.y)">
+                  <template x-for="t in axisTypes" :key="t"><option :value="t" x-text="t" :selected="t === axes.y.type"></option></template>
+                </select>
+                <div class="ms" x-data="{open:false, q:''}" @click.outside="open=false" x-show="axisIsList(axes.y)">
+                  <button type="button" class="ms-btn" @click="open=!open; q=''"
+                          x-text="axes.y.list.length ? axes.y.list.join(', ') : 'Select values…'"></button>
+                  <div class="ms-panel" x-show="open">
+                    <input type="text" class="ms-q" x-model="q" placeholder="Filter…" autocomplete="off" spellcheck="false"
+                           x-show="axisOptions(axes.y).length > 8" @keydown.escape.stop="open=false">
+                    <template x-for="opt in axisOptions(axes.y)" :key="opt">
+                      <label class="ms-opt" x-show="queryMatches(opt, q)"><input type="checkbox" :value="opt" x-model="axes.y.list"><span x-text="opt"></span></label>
+                    </template>
+                  </div>
+                </div>
+                <div class="lora-ac-wrap" x-show="axes.y.type !== 'None' && !axisIsList(axes.y)"
+                     @click.outside="loraAC.open=false">
+                  <input type="text" x-model="axes.y.text" :placeholder="axisPlaceholder(axes.y)"
+                         @input="axes.y.type==='Prompt S/R' && loraAutocomplete($el,{key:'y',set:(v)=>axes.y.text=v})"
+                         @keydown="loraKeydown($event)">
+                  <ul class="lora-ac" x-show="loraAC.open && loraAC.key==='y'" @mousedown.prevent>
+                    <template x-for="(name, i) in loraAC.items" :key="name">
+                      <li :class="{active: i===loraAC.index}" @click="applyLora(name)"
+                          @mouseenter="loraAC.index=i" x-text="loraLabel(name)"></li>
+                    </template>
+                  </ul>
+                </div>
+              </div>
+              <div class="axis">
+                <span class="axis-label">Z &middot; pages</span>
+                <select x-model="axes.z.type" @change="clearAxisValues(axes.z)">
+                  <template x-for="t in axisTypes" :key="t"><option :value="t" x-text="t" :selected="t === axes.z.type"></option></template>
+                </select>
+                <div class="ms" x-data="{open:false, q:''}" @click.outside="open=false" x-show="axisIsList(axes.z)">
+                  <button type="button" class="ms-btn" @click="open=!open; q=''"
+                          x-text="axes.z.list.length ? axes.z.list.join(', ') : 'Select values…'"></button>
+                  <div class="ms-panel" x-show="open">
+                    <input type="text" class="ms-q" x-model="q" placeholder="Filter…" autocomplete="off" spellcheck="false"
+                           x-show="axisOptions(axes.z).length > 8" @keydown.escape.stop="open=false">
+                    <template x-for="opt in axisOptions(axes.z)" :key="opt">
+                      <label class="ms-opt" x-show="queryMatches(opt, q)"><input type="checkbox" :value="opt" x-model="axes.z.list"><span x-text="opt"></span></label>
+                    </template>
+                  </div>
+                </div>
+                <div class="lora-ac-wrap" x-show="axes.z.type !== 'None' && !axisIsList(axes.z)"
+                     @click.outside="loraAC.open=false">
+                  <input type="text" x-model="axes.z.text" :placeholder="axisPlaceholder(axes.z)"
+                         @input="axes.z.type==='Prompt S/R' && loraAutocomplete($el,{key:'z',set:(v)=>axes.z.text=v})"
+                         @keydown="loraKeydown($event)">
+                  <ul class="lora-ac" x-show="loraAC.open && loraAC.key==='z'" @mousedown.prevent>
+                    <template x-for="(name, i) in loraAC.items" :key="name">
+                      <li :class="{active: i===loraAC.index}" @click="applyLora(name)"
+                          @mouseenter="loraAC.index=i" x-text="loraLabel(name)"></li>
+                    </template>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <div class="foot">
+        <div class="seg phone-only" role="radiogroup" aria-label="View" @keydown="navGroup($event)">
+          <template x-for="p in ['prompt', 'image', 'settings']" :key="p">
+            <button role="radio" :aria-checked="pane===p" :tabindex="pane===p ? 0 : -1" :class="{active: pane===p}" @click="pane=p"
+                    x-text="p[0].toUpperCase() + p.slice(1)"></button>
+          </template>
+        </div>
+        <div class="slider batch">
+          <div class="slider-head"><span>Batch</span>
+            <input type="number" x-model.number="batchCount" min="1" max="16" step="1"></div>
+          <input type="range" x-model.number="batchCount" min="1" max="16" step="1" aria-label="Batch">
+        </div>
+        <button class="btn primary generate" x-show="!busy" @click="runGenerate()"
+                x-text="sweeping ? 'Generate grid' : (batchCount > 1 ? 'Generate ×' + batchCount : 'Generate')"></button>
+        <button class="btn generate cancel" x-show="busy" @click="cancel()" :disabled="cancelling"
+                x-text="cancelling ? 'Cancelling…' : 'Cancel'"></button>
       </div>
     </section>
 
@@ -1113,6 +1015,175 @@
     </section>
 
     </main>
+
+    <!-- ── status bar: loaded model, shared queue ─────────────── -->
+    <footer class="statbar">
+      <div class="dock" @click.outside="rackOpen=false" @keydown.escape="rackOpen=false">
+        <button type="button" class="stat-model" @click="rackOpen=!rackOpen" :aria-expanded="rackOpen" :title="status"
+                :class="{live: modelLoaded, busy: loadingModel, err: status.startsWith('Error')}">
+          <span class="dot"></span><span class="cut" x-text="modelText"></span><svg class="i" aria-hidden="true"><use href="#i-up"/></svg>
+        </button>
+        <section class="rack" aria-label="Model" :hidden="!rackOpen">
+          <div class="combo row" x-data="combo({ name: 'Model', items: () => modelItems, get: () => modelKey,
+                                            set: v => pickModel(v), badge: () => modelBadge,
+                                            placeholder: 'No models in models/checkpoints/ or models/diffusion-models/' })"
+               @click.outside="open && close()" @keydown.escape="open && ($event.stopPropagation(), close(true))">
+            <button type="button" class="combo-btn" x-ref="btn" @click="toggle()" @keydown="btnKey($event)"
+                    aria-haspopup="listbox" :aria-expanded="open" :aria-label="name + ': ' + label">
+              <span class="combo-lab">Model</span>
+              <span class="combo-val" x-text="label"></span>
+              <span class="combo-badge" x-show="badge" x-text="badge"></span>
+            </button>
+            <div class="combo-panel" :class="{up}" :hidden="!open">
+              <input type="text" class="combo-q" x-ref="q" x-model="q" @input="idx = 0; scrollActive()" @keydown="listKey($event)"
+                     placeholder="Search models…" autocomplete="off" spellcheck="false"
+                     role="combobox" aria-expanded="true" aria-autocomplete="list" :aria-controls="uid + '-list'"
+                     :aria-activedescendant="matches.length ? uid + '-' + idx : ''">
+              <div class="combo-list" role="listbox" :id="uid + '-list'" :aria-label="name" x-ref="list">
+                <template x-for="g in groups" :key="g.name">
+                  <div role="group" :aria-label="g.name">
+                    <div class="combo-group" x-show="g.name" x-text="g.name" aria-hidden="true"></div>
+                    <template x-for="it in g.items" :key="it.value">
+                      <div class="combo-opt" role="option" :id="uid + '-' + it.n"
+                           :class="{active: it.n === idx, sel: it.value === value()}" :aria-selected="it.value === value()"
+                           @mousemove="idx = it.n" @click="choose(it)">
+                        <span x-text="it.label"></span><small x-show="it.tag" x-text="it.tag"></small>
+                      </div>
+                    </template>
+                  </div>
+                </template>
+                <div class="combo-empty" x-show="!matches.length">No matches</div>
+              </div>
+            </div>
+          </div>
+          <label class="field row" x-show="modelKnown && !modelArch"
+                 title="This file's architecture wasn't recognized; choose how to load it.">
+            <span>Load as</span>
+            <select :value="modelType" @change="pickModel(modelKey, $event.target.value)"
+                    x-effect="loadAsOptions; $nextTick(() => $el.value = modelType)">
+              <template x-for="f in loadAsOptions" :key="f"><option :value="f" x-text="familyLabel(f)"></option></template>
+            </select>
+          </label>
+          <label class="field row" x-show="needsSplitFiles">
+            <span>VAE</span>
+            <select x-model="vae" @change="loadFormDirty = true" x-effect="companionGroups('vae'); $nextTick(() => $el.value = vae)">
+              <template x-for="g in companionGroups('vae')" :key="g.label">
+                <optgroup :label="g.label"><template x-for="m in g.files" :key="m"><option :value="m" x-text="m"></option></template></optgroup>
+              </template>
+            </select>
+          </label>
+          <label class="field row" x-show="needsSplitFiles">
+            <span>Text encoder</span>
+            <select x-model="te" @change="loadFormDirty = true" x-effect="companionGroups('te'); $nextTick(() => $el.value = te)">
+              <template x-for="g in companionGroups('te')" :key="g.label">
+                <optgroup :label="g.label"><template x-for="m in g.files" :key="m"><option :value="m" x-text="m"></option></template></optgroup>
+              </template>
+            </select>
+          </label>
+          <label class="field row" x-show="modelType === 'FLUX' && !fluxCheckpoint && modelArch !== 'flux2'">
+            <span>CLIP-L</span>
+            <select x-model="clip" @change="loadFormDirty = true" x-effect="companionGroups('clip'); $nextTick(() => $el.value = clip)">
+              <option value="">(none)</option>
+              <template x-for="g in companionGroups('clip')" :key="g.label">
+                <optgroup :label="g.label"><template x-for="m in g.files" :key="m"><option :value="m" x-text="m"></option></template></optgroup>
+              </template>
+            </select>
+          </label>
+          <label class="field row" x-show="modelType==='Krea2'">
+            <span>Variant</span>
+            <select :value="krea2Variant" @change="setKrea2Variant($event.target.value)"
+                    title="Picked from the DiT filename; override if it is wrong. Sets the Generate defaults (Raw: 28 steps, CFG 5.5; Turbo: 8 steps, CFG 1).">
+              <option value="raw">Raw</option>
+              <option value="turbo">Turbo</option>
+            </select>
+          </label>
+          <label class="field row" x-show="isZImage">
+            <span>Variant</span>
+            <select :value="zimageVariant" @change="setZimageVariant($event.target.value)"
+                    title="Picked from the DiT filename; override if it is wrong. Sets the Generate defaults (Turbo: 8 steps, CFG 1; Base: 50 steps, CFG 5).">
+              <option value="turbo">Turbo</option>
+              <option value="base">Base</option>
+            </select>
+          </label>
+          <label class="field row">
+            <span>Offload</span>
+            <select x-model="perf.offload">
+              <template x-for="o in offloadOptions" :key="o"><option :value="o" x-text="o"></option></template>
+            </select>
+          </label>
+          <div class="rack-chips">
+            <label class="chip" :class="{on: perf.compile}">
+              <input type="checkbox" x-model="perf.compile" @change="if(!perf.compile) perf.cudaGraphs=false; if(perf.compile) { perf.fa2Attn=false; perf.int8Attn=false }"> torch.compile
+            </label>
+            <label class="chip" :class="{on: perf.cudaGraphs, disabled: !perf.compile}" x-show="modelType!=='Krea2' && !isMoss && !isZImage">
+              <input type="checkbox" x-model="perf.cudaGraphs" :disabled="!perf.compile"> CUDA Graphs
+            </label>
+            <label class="chip" :class="{on: perf.channelsLast}">
+              <input type="checkbox" x-model="perf.channelsLast"> channels_last
+            </label>
+            <label class="chip" :class="{on: perf.tf32}" x-show="modelType==='SD/SDXL'">
+              <input type="checkbox" x-model="perf.tf32"> tf32
+            </label>
+            <label class="chip" :class="{on: perf.fp16Acc}">
+              <input type="checkbox" x-model="perf.fp16Acc"> fp16 accum
+            </label>
+            <label class="chip" :class="{on: perf.vaeFp16}"
+                   title="Run the VAE in fp16 (~2.8× faster decode, halves decode VRAM; a non-finite output auto-falls back to fp32)">
+              <input type="checkbox" x-model="perf.vaeFp16"> fp16 vae
+            </label>
+            <label class="chip" :class="{on: perf.fa2Attn, disabled: perf.compile}"
+                   x-show="fa2Available"
+                   title="FlashAttention-2 port for Turing GPUs (Anima/FLUX/SDXL attention; not bit-exact)">
+              <input type="checkbox" x-model="perf.fa2Attn" :disabled="perf.compile" @change="if(perf.fa2Attn) perf.int8Attn=false"> fa2 attn
+            </label>
+            <label class="chip" :class="{on: perf.int8Attn, disabled: perf.compile}"
+                   x-show="int8Available && modelType!=='SD/SDXL'"
+                   title="INT8 attention for RTX 20-series and newer: self-attention ~1.75x faster than fa2 on an RTX 2060, ~1.85x faster than PyTorch attention on an RTX 5090. Not exact (cross-attention stays exact). The first load builds the kernel (~1 min, needs the CUDA toolkit).">
+              <input type="checkbox" x-model="perf.int8Attn" :disabled="perf.compile" @change="if(perf.int8Attn) perf.fa2Attn=false"> int8 attn
+            </label>
+            <label class="chip" :class="{on: perf.fusedGlue}"
+                   x-show="fusedGlueAvailable && modelType==='Anima'"
+                   title="Fuse each Anima block's norm/modulation/residual steps into single Triton kernels (~1.38× per step at 1024×1536 on an RTX 2060). Within 1 fp16 rounding step of the unfused math, not bit-exact. No effect under torch.compile.">
+              <input type="checkbox" x-model="perf.fusedGlue"> fused glue
+            </label>
+            <label class="chip" :class="{on: perf.int8}"
+                   x-show="int8WeightsAvailable && (modelType==='Anima' || modelType==='Krea2' || isMoss || isZImage)"
+                   title="Quantize the DiT's attention and MLP layers to INT8 at load (weights and activations). About 1.13x faster per image on an RTX 2060 and 1.6 GB less VRAM; a different sample of the same quality, not identical to fp16. INT8 checkpoint files load as INT8 without this.">
+              <input type="checkbox" x-model="perf.int8"> int8
+            </label>
+          </div>
+          <p class="status" x-text="status"></p>
+          <div class="rack-actions">
+            <button class="btn" @click="refreshModels()" :disabled="loadingModel">Refresh</button>
+            <button class="btn primary" @click="loadModel()" :disabled="loadingModel || busy"
+                    x-text="loadingModel ? 'Loading…' : 'Load'"></button>
+          </div>
+        </section>
+      </div>
+      <span class="stat-vram" x-show="vramText" x-text="vramText"></span>
+      <span class="grow"></span>
+      <!-- shared queue, visible to every device -->
+      <div class="dock" x-show="queue.length" @click.outside="queueOpen=false" @keydown.escape="queueOpen=false">
+        <button type="button" class="stat-queue" @click="queueOpen=!queueOpen" :aria-expanded="queueOpen" aria-label="Job queue">
+          <span class="cut" x-text="queue[0]?.label"></span>
+          <span class="stat-num" x-show="runProg.total" x-text="runProg.step + '/' + runProg.total"></span>
+          <span class="bar"><span class="fill" :style="`transform:scaleX(${runProg.total ? runProg.step / runProg.total : 0})`"></span></span>
+          <span class="stat-num" x-show="queue.length > 1" x-text="'+' + (queue.length - 1)"></span>
+        </button>
+        <div class="queue" :hidden="!queueOpen">
+          <template x-for="j in queue" :key="j.id">
+            <div class="queue-item" :class="{running: j.status==='running', mine: j.id===myJobId || _myBatchIds.includes(j.id)}">
+              <span class="queue-dot" x-text="j.status==='running' ? '●' : '◷'"></span>
+              <span class="queue-label" x-text="j.label"></span>
+              <span class="queue-prog" x-show="j.status==='running' && runProg.total"
+                    x-text="runProg.step + '/' + runProg.total"></span>
+              <button class="queue-x" @click="cancel(j.id)" title="Cancel" aria-label="Cancel job">✕</button>
+            </div>
+          </template>
+        </div>
+      </div>
+      <span class="version" x-text="uiId + ' · ' + diffId"></span>
+    </footer>
 
   </div>
 
@@ -1502,13 +1573,13 @@
             <section class="settings-sec" x-show="settingsTab==='display'">
               <div class="set-head">
                 <h3>Result size</h3>
-                <span class="set-badge" x-text="fitCanvas ? 'Fills the window' : 'Classic, 78% height'"></span>
+                <span class="set-badge" x-text="fitImage ? 'Fills the window' : 'Actual pixels'"></span>
               </div>
-              <label class="chip" :class="{on: fitCanvas}">
-                <input type="checkbox" x-model="fitCanvas">
+              <label class="chip" :class="{on: fitImage}">
+                <input type="checkbox" x-model="fitImage">
                 Fit to window
               </label>
-              <p class="set-foot">This device only. Windows narrower than 1100px always use the classic size.</p>
+              <p class="set-foot">This device only.</p>
             </section>
 
             <!-- Generate form defaults -->

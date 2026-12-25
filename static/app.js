@@ -336,11 +336,19 @@ document.addEventListener('alpine:init', () => {
     resultPath: null,          // outputs/… path of the currently shown result
     _promptNsfw: {},           // path -> {nsfw, rating} from the done event
     _visionNsfw: {},           // path -> {nsfw, rating} from the AI tagger (wins)
-    batchResults: [],       // thumbnails for a >1 batch: [{url, seed}]; the last is shown
+    session: [],            // results since the page opened, newest first: [{url, path, seed, info, nsfw, at, settings, fields}]
+    compareUrl: null,       // the session result pinned to the right of the shown one
+    wipe: 50,
     previewUrl: null,
     preview: true,
-    advOpen: false,       // Sampling's "Advanced" section expanded
-    fitCanvas: true,      // off = the pre-v0.2.5 canvas (480px min, image capped at 78vh)
+    fitImage: true,       // off = the result at its actual pixels
+    // Which settings sections are open.
+    sec: { sampling: true, size: true, guidance: true, speed: false, after: false, sweep: false },
+    timelineOpen: false,
+    timelineSigmas: [],   // the σ stops of a run with the current settings
+    pane: 'prompt',       // the one shown on a phone: 'prompt' | 'image' | 'settings'
+    rackOpen: false,      // the status bar's model panel
+    queueOpen: false,
     info: '',
     lastSeed: -1,
     _titleBase: '',       // original tab title, captured on init
@@ -545,23 +553,39 @@ document.addEventListener('alpine:init', () => {
         'secant_onset_reward'].includes(this.form.sampler));
     },
     get slgBySigma() { return this.modelType === 'Anima' && this.form.slgUnit === 'sigma'; },
-    // What the collapsed "Advanced" section has switched on, so nothing that
-    // changes the image hides behind it unseen.
-    get advActive() {
-      const f = this.form, anima = this.modelType === 'Anima', on = [];
-      if (this.slgAvailable && this.parseSkipBlocks(f.uncondSkip)?.length) on.push('Uncond skip');
+    // What a collapsed section has switched on, so nothing that changes the
+    // image hides behind it unseen.
+    get guidanceActive() {
+      const f = this.form, on = [];
       if (this.slgAvailable && f.slgScale > 0 && this.parseSkipBlocks(f.slgLayers)?.length) on.push('SLG');
+      if (this.slgAvailable && this.parseSkipBlocks(f.uncondSkip)?.length) on.push('Uncond skip');
+      if (this.modelType === 'Anima' && f.fdgOn) on.push('Frequency');
+      if (this.isRewardSampler && f.rewardNeg) on.push('Avoid negative tags');
+      return on;
+    },
+    get speedActive() {
+      const f = this.form, anima = this.modelType === 'Anima', on = [];
       if (anima && f.lowresOn) on.push('Half-res');
       if (this.lowresCalShown && f.lowresCal) on.push('Calibrated half-res');
-      if (anima && f.fdgOn) on.push('Frequency guidance');
       if (this.isRewardSampler && f.rewardFast) on.push('Fast reward read');
-      if (this.isRewardSampler && f.rewardNeg) on.push('Avoid negative tags');
       if (anima && f.teacacheOn) on.push('TeaCache');
       if (this.modelType === 'SD/SDXL' && f.deepcacheOn) on.push('DeepCache');
       if (f.forecastOn) on.push('EWMA');
-      if (this.refAttnShown && this.refAttnImage) on.push('Reference');
       return on;
     },
+    get afterActive() {
+      return [this.detail.enabled && 'Detailer', this.upscale.enabled && 'Upscaler'].filter(Boolean);
+    },
+
+    // ── status bar ──────────────────────────────────────────────
+    // `status` reads "name(file) (family, res)  |  VRAM 3.0 GB  |  …" once loaded.
+    get modelText() {
+      if (!this.modelLoaded || this.loadingModel) return this.status === 'No model loaded' ? 'Load a model' : this.status;
+      const head = this.status.split('  |  ')[0];
+      const m = /^[^(]*\((.+)\) \(([^()]+)\)/.exec(head);
+      return m ? m[1].replace(/\.safetensors$/i, '') : head;
+    },
+    get vramText() { return (/VRAM [\d.]+ GB/.exec(this.status) || [''])[0]; },
     // Qwen3 / Qwen3-VL text-encoder files the Anima Enhance can run (no Qwen3.5).
     get enhancerModels() {
       return this.tes.filter(n => ['qwen3vl', 'qwen3'].includes(this.fileKinds.tes[n]));
@@ -639,8 +663,13 @@ document.addEventListener('alpine:init', () => {
       const i = order.indexOf(rating);
       return i >= 0 && i >= order.indexOf(this.settings.blur_min_rating || 'R');
     },
-    get resultNsfw() { return !!(this.resultMeta && this.blurs(this.resultMeta.rating)); },
-    get resultRating() { return this.resultMeta ? this.resultMeta.rating : ''; },
+    // The result and the one compared with it blur and reveal together.
+    get blurMeta() {
+      const b = this.compared;
+      return [this.resultMeta, b && ((b.path && this._visionNsfw[b.path]) || b.nsfw)].find((m) => m && this.blurs(m.rating));
+    },
+    get resultNsfw() { return !!this.blurMeta; },
+    get resultRating() { return this.blurMeta ? this.blurMeta.rating : ''; },
     get resultBlurred() {
       return !!(this.blurOn && this.resultNsfw && !this.genReveal);
     },
@@ -689,15 +718,11 @@ document.addEventListener('alpine:init', () => {
         }
       });
       this._initGenToggles();
-      this._initCanvasFit();
-      // The tab bar is sticky: a switch made far down a page starts the new
-      // page at its top, right under the bar, instead of at the old offset.
-      this.$watch('tab', () => {
-        const bar = document.querySelector('.tabs');
-        const top = document.getElementById('maincontent').getBoundingClientRect().top + window.scrollY
-                  - bar.offsetHeight - parseFloat(getComputedStyle(bar).marginBottom);
-        if (window.scrollY > top) window.scrollTo(0, top);
-      });
+      this._initSections();
+      // Every result reaches the canvas through resultUrl, extensions' included.
+      this.$watch('resultUrl', () => this.keepResult());
+      this.$watch('pane', () => this.resizeTextareas());
+      this.rackOpen = !this.modelLoaded;
       this._initTitle();
       this.connectEvents();
       this.refreshExtensions();
@@ -706,7 +731,7 @@ document.addEventListener('alpine:init', () => {
     // Per-device, so they live in localStorage rather than the shared
     // settings.json. Storage can throw (private mode, blocked site data).
     _initGenToggles() {
-      for (const k of ['preview', 'genBlur', 'advOpen', 'fitCanvas']) {
+      for (const k of ['preview', 'genBlur', 'fitImage', 'timelineOpen']) {
         const key = 'diffucore.' + k;
         try {
           const v = localStorage.getItem(key);
@@ -718,23 +743,12 @@ document.addEventListener('alpine:init', () => {
       }
     },
 
-    // Size the Generate canvas to the viewport space below its top at scroll 0
-    // (CSS reads --canvas-h). Measured from the non-sticky grid, since the
-    // sticky .output's own rect moves with scrolling.
-    _initCanvasFit() {
-      const out = document.querySelector('.gen-layout .output');
-      const cv = out.querySelector('.canvas');
-      const fit = () => {
-        if (!cv.offsetParent) return;   // Generate tab hidden
-        const top = out.parentElement.getBoundingClientRect().top + window.scrollY
-                  + cv.getBoundingClientRect().top - out.getBoundingClientRect().top;
-        out.style.setProperty('--canvas-h', Math.max(320, Math.floor(window.innerHeight - top - 20)) + 'px');
-      };
-      window.addEventListener('resize', fit);
-      // Content above the canvas (rack wrap, connection banner, tab switch)
-      // resizes the shell. rAF keeps the resize it causes out of this callback.
-      new ResizeObserver(() => requestAnimationFrame(fit)).observe(document.querySelector('.shell'));
-      fit();
+    _initSections() {
+      const key = 'diffucore.sections';
+      try { Object.assign(this.sec, JSON.parse(localStorage.getItem(key))); } catch (e) { /* keep defaults */ }
+      this.$watch('sec', (v) => {
+        try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) { /* not persisted */ }
+      });
     },
 
     // ── browser-tab title reflects this device's job state ──────
@@ -1276,6 +1290,7 @@ document.addEventListener('alpine:init', () => {
           if (this.modelLoaded) {
             this.loadFormDirty = false;
             this.applyKleinDefaults(klein);
+            this.rackOpen = false;
           }
           if (!this.modelLoaded) this.flash(ev.status);
         } else if (ev.type === 'cancelled') {
@@ -1596,8 +1611,14 @@ document.addEventListener('alpine:init', () => {
     // ── auto-growing textareas ──────────────────────────────────
     autogrow(el) {
       if (!el || el.offsetParent === null) return;   // hidden
+      // The prompt box stretches to fill its pane; measure it unstretched, and
+      // keep the pane where it was while the box is briefly short.
+      const pane = el.closest('.pane'), top = pane && pane.scrollTop;
+      el.style.flex = 'none';
       el.style.height = 'auto';
-      el.style.height = el.scrollHeight + 'px';
+      el.style.height = el.scrollHeight + el.offsetHeight - el.clientHeight + 'px';
+      el.style.flex = '';
+      if (pane) pane.scrollTop = top;
     },
     resizeTextareas() {
       this.$nextTick(() => {
@@ -1665,7 +1686,265 @@ document.addEventListener('alpine:init', () => {
       });
     },
 
+    // The Add LoRA picker: put the tag at the end of the prompt.
+    addLora(name) {
+      const p = this.form.prompt.trimEnd();
+      this.form.prompt = p + (p ? ' ' : '') + `<lora:${this.loraLabel(name)}:1.0>`;
+      this.resizeTextareas();
+    },
+
     // ── generate ────────────────────────────────────────────────
+    // ── timeline ────────────────────────────────────────────────
+    // Step i runs at timelineSigmas[i]. A row covers steps p <= i < q; `from` and
+    // `to` are its draggable ends and write the same fields the form does.
+    get timelineShown() { return this.timelineOpen && this.slgAvailable && !this.sweeping; },
+    get timelineSteps() { return Math.max(0, this.timelineSigmas.length - 1); },
+    get timelineQuery() {
+      const f = this.form, s = this.settings;
+      const strength = this.mode === 'i2i' || this.mode === 'inpaint' ? f.strength : 1;
+      return new URLSearchParams({
+        family: this.modelType, scheduler: f.scheduler, steps: f.steps, shift: f.shift,
+        width: f.width, height: f.height, strength,
+        knobs: [s.beta_alpha, s.beta_beta, s.lq_threshold],   // read by the server; here so a change refetches
+      }).toString();
+    },
+    loadTimeline(query) {
+      clearTimeout(this._tlTimer);
+      this._tlTimer = setTimeout(async () => {
+        try { this.timelineSigmas = (await fetchJSON('/api/schedule?' + query)).sigmas; }
+        catch (e) { this.timelineSigmas = []; }
+      }, 100);
+    },
+    // One tick per stop, then the curve through them.
+    get timelineTicks() { return this.timelineSigmas.map((s, i) => `M${i} 1V${1 - s}`).join(''); },
+    get timelineCurve() { return this.timelineSigmas.map((s, i) => `${i ? 'L' : 'M'}${i} ${1 - s}`).join(''); },
+    get timelineBands() {
+      if (this.modelType !== 'Anima') return [];
+      return [{ name: 'Layout', at: 0 }, { name: 'Shapes', at: this.tlStop(0.95) }, { name: 'Detail', at: this.tlStop(0.3) }];
+    },
+    // The first step at or below a noise level.
+    tlStop(sigma) { return Math.max(0, this.timelineSigmas.findIndex((s) => s <= sigma)); },
+    get timelineRows() {
+      const n = this.timelineSteps, f = this.form, s = this.settings, anima = this.modelType === 'Anima';
+      if (!n) return [];
+      const end = (obj, key, kind, min = 0, max = 1) => ({
+        get: () => obj[key],
+        set: (k) => { obj[key] = Math.min(max, Math.max(min, this.tlValue(k, kind))); },
+      });
+      // Python's round(), which the engine places CFG's step fractions with.
+      const even = (x) => (x % 1 === 0.5 ? 2 * Math.round(x / 2) : Math.round(x));
+      const first = (share) => { for (let i = 0; i < n; i++) if (i / n >= share) return i; return n; };
+      const cfg = anima && s.cfg_interval_unit === 'sigma'
+        ? { p: this.tlStop(s.cfg_sigma_hi), q: this.tlStop(s.cfg_sigma_lo),
+            from: end(s, 'cfg_sigma_hi', 'sigma'), to: end(s, 'cfg_sigma_lo', 'sigma') }
+        : { p: even(s.cfg_interval_start * n), q: even(s.cfg_interval_end * n),
+            from: end(s, 'cfg_interval_start', 'share'), to: end(s, 'cfg_interval_end', 'share') };
+      const slg = this.slgBySigma
+        ? { p: this.tlStop(f.slgSigmaHi), q: this.tlStop(f.slgSigmaLo),
+            from: end(f, 'slgSigmaHi', 'sigma'), to: end(f, 'slgSigmaLo', 'sigma') }
+        : { p: first(f.slgStart), q: first(f.slgStop),
+            from: end(f, 'slgStart', 'share'), to: end(f, 'slgStop', 'share') };
+      const uncond = this.parseSkipBlocks(f.uncondSkip)?.length, on = this.guidanceActive.includes('SLG');
+      const rows = [
+        { key: 'cfg', name: 'CFG', on: f.cfg > 1, text: 'Scale ' + f.cfg, ...cfg },
+        { key: 'slg', name: 'SLG', on: on || !!uncond, ...slg,
+          text: [on && `Scale ${f.slgScale}, blocks ${f.slgLayers}`, uncond && `Uncond skip ${f.uncondSkip}`].filter(Boolean).join(' · ') || 'Off' },
+      ];
+      if (anima && f.fdgOn) rows.push({ key: 'fdg', name: 'Frequency', on: true, text: 'Coarse CFG × ' + f.fdgLow, p: Math.max(cfg.p, this.tlStop(0.9 - 1e-6)), q: cfg.q });
+      if (anima && f.lowresOn) rows.push({ key: 'lowres', name: 'Half-res', on: true, text: 'Until σ ' + f.lowresSigma, p: 0, q: this.tlStop(f.lowresSigma - 1e-6), to: end(f, 'lowresSigma', 'sigma', 0.8, 0.99) });
+      if (anima && f.teacacheOn) rows.push({ key: 'tea', name: 'TeaCache', on: true, text: 'Threshold ' + f.teacache, p: 0, q: this.tlStop(f.teacacheFloor - 1e-6) || n, to: end(f, 'teacacheFloor', 'sigma') });
+      if (f.forecastOn) rows.push({ key: 'ewma', name: 'EWMA', on: true, text: Math.round(f.forecastRatio * 100) + '% of steps', p: Math.max(1, this.tlStop(f.forecastSigma - 1e-6)), q: n - 1, from: end(f, 'forecastSigma', 'sigma', 0.3, 0.95) });
+      return rows;
+    },
+    // The value that puts an end before step k: between the two stops, so the
+    // step it lands on is never a rounding question.
+    tlValue(k, kind) {
+      const a = this.timelineSigmas, n = this.timelineSteps;
+      if (kind === 'share') return k === 0 ? 0 : k === n ? 1 : +((k - 0.25) / n).toFixed(3);
+      if (k === 0) return 1;
+      if (k === n) return 0;
+      const mid = (a[k - 1] + a[k]) / 2;
+      for (let d = 3; d < 7; d++) {
+        const v = +mid.toFixed(d);
+        if (v > a[k] && v < a[k - 1]) return v;
+      }
+      return mid;
+    },
+    tlAt(e) {
+      const r = this.$refs.tlTrack.getBoundingClientRect();
+      return (e.clientX - r.left) / r.width * this.timelineSteps;
+    },
+    tlDown(e, row, which) {
+      e.target.setPointerCapture(e.pointerId);
+      this._tl = { key: row.key, which, x: this.tlAt(e), p: row.p, q: row.q, moved: false };
+    },
+    tlMove(e) {
+      const d = this._tl;
+      if (!d) return;
+      const row = this.timelineRows.find((r) => r.key === d.key), n = this.timelineSteps;
+      const by = Math.round(this.tlAt(e) - d.x);
+      let { p, q } = d;
+      if (d.which === 'from') p = Math.max(0, Math.min(q - 1, p + by));
+      else if (d.which === 'to') q = Math.min(n, Math.max(p + 1, q + by));
+      else { const k = Math.max(-p, Math.min(n - q, by)); p += k; q += k; }
+      this.tlSet(row, p, q);
+      d.moved ||= p !== d.p || q !== d.q;
+    },
+    // Only an end that changed step is written, so the other keeps its value.
+    tlSet(row, p, q) {
+      if (row.from && p !== row.p) row.from.set(p);
+      if (row.to && q !== row.q) row.to.set(q);
+    },
+    tlUp() {
+      const d = this._tl;
+      this._tl = null;
+      if (d?.moved && d.key === 'cfg') this.saveSettings();   // the CFG window lives in Settings
+    },
+    tlNudge(row, which, by) {
+      const p = which === 'from' ? Math.max(0, Math.min(row.q - 1, row.p + by)) : row.p;
+      const q = which === 'to' ? Math.min(this.timelineSteps, Math.max(row.p + 1, row.q + by)) : row.q;
+      if (p === row.p && q === row.q) return;
+      this.tlSet(row, p, q);
+      if (row.key === 'cfg') this.saveSettings();
+    },
+
+    needModel() {
+      this.flash('Load a model first');
+      setTimeout(() => { this.rackOpen = true; });   // after click.outside has closed it
+    },
+
+    // ── session runs ────────────────────────────────────────────
+    addResult(r) {
+      if (this.session.some((b) => b.url === r.url)) return;
+      r.at = new Date().toTimeString().slice(0, 5);
+      this.session = [r, ...this.session].slice(0, 60);
+      this.readSettings(this.session[0]);
+    },
+    // The image's own metadata, so upscales and extension results compare too.
+    async readSettings(b) {
+      let r = {};
+      try { if (b.path) r = await fetchJSON('/api/metadata?path=' + encodeURIComponent(b.path)); }
+      catch (e) { /* listed without settings */ }
+      b.fields = r.fields || {};
+      b.settings = r.settings || [];
+    },
+    // Consecutive results that differ only by seed, titled by what changed since
+    // the generation before them.
+    get runs() {
+      const runs = [];
+      for (const b of this.session) {
+        const key = b.settings ? JSON.stringify(b.settings) : b.url;
+        if (runs.length && runs[runs.length - 1].key === key) runs[runs.length - 1].images.push(b);
+        else runs.push({ key, settings: b.settings || [], images: [b] });
+      }
+      runs.forEach((r, i) => {
+        const val = (label) => (r.settings.find((s) => s.label === label) || {}).value;
+        const base = runs.slice(i + 1).find((o) => this.isGeneration(o.settings));
+        r.id = r.images[r.images.length - 1].url;
+        r.full = this.isGeneration(r.settings);
+        r.changes = base && r.settings.length ? this.settingChanges(r.settings, base.settings) : [];
+        r.title = !r.settings.length ? (r.images[0].settings ? 'No settings saved' : '')
+          : base ? 'Same settings'
+          : r.full ? `${val('Sampler')}, ${val('Scheduler')}, ${val('Steps')} steps`
+          : ['Upscaler', 'Detailer'].filter(val).map((l) => `${l} ${val(l)}`).join(', ');
+        r.text = r.changes.map((c) => `${c.label}: ${c.a}${c.b && ` (was ${c.b})`}`).join('\n') || r.title;
+        r.when = r.images[0].at + (this.runSeconds(r.images[0]) && ` · ${this.runSeconds(r.images[0])} s`);
+      });
+      return runs;
+    },
+    // A standalone upscale or detailer pass records no Size.
+    isGeneration(settings) { return settings.some((s) => s.label === 'Size'); },
+    runSeconds(b) {
+      const m = /inference: ([\d.]+)s/.exec(b.info || '');
+      return m ? (+m[1]).toFixed(1) : '';
+    },
+    // [{label, a, b}] for every setting that differs between two settings lists.
+    settingChanges(a, b) {
+      const A = new Map(a.map((s) => [s.label, s])), B = new Map(b.map((s) => [s.label, s]));
+      const partial = !this.isGeneration(a) || !this.isGeneration(b);
+      const isPrompt = (label) => label === 'Prompt' || label === 'Negative prompt';
+      const rows = [];
+      for (const label of new Set([...A.keys(), ...B.keys()])) {
+        const x = A.get(label), y = B.get(label);
+        if (x && y && x.value === y.value) continue;
+        if (partial && isPrompt(label) && !(x && y)) continue;   // an upscale's own prompt, often empty
+        if (isPrompt(label)) {
+          rows.push({ label, ...this.promptChanges(x ? x.value : '', y ? y.value : '') });
+        } else if ((x && y) || !((x || y).sub || (partial && label !== 'Upscaler' && label !== 'Detailer'))) {
+          rows.push({ label, a: x ? x.value : 'off', b: y ? y.value : 'off' });
+        }
+      }
+      return rows.sort((p, q) => isPrompt(p.label) - isPrompt(q.label));
+    },
+    // Only the tags or sentences one side has and the other lacks.
+    promptChanges(a, b) {
+      const parts = (t) => t.split(/[,\n]|\.\s/).map((p) => p.trim()).filter(Boolean);
+      const A = parts(a), B = parts(b);
+      const only = (p, q) => p.filter((t) => !q.includes(t)).join(', ');
+      return only(A, B) || only(B, A) ? { a: only(A, B), b: only(B, A) } : { a: 'reordered', b: '' };
+    },
+    async useRun(r) {
+      const { seed, ...fields } = r.images[0].fields;
+      // The metadata leaves out what was off.
+      this.applyFields({ teacacheOn: false, deepcacheOn: false, ...fields });
+      this.detail.enabled = !!fields.detailer;
+      this.upscale.enabled = !!fields.upscale;
+      this.resizeTextareas();
+      const model = (r.settings.find((s) => s.label === 'Model') || {}).value;
+      const set = (r.settings.find((s) => s.set) || {}).set;
+      if (set && this.modelType !== 'FLUX' && Object.keys(set).some((k) => this.settings[k] !== set[k])) {
+        Object.assign(this.settings, set);
+        await this.saveSettings();
+      }
+      this.flash('Settings loaded' + (model && model !== this.modelText.split('/').pop() ? `. That run used ${model}` : ''));
+    },
+
+    // ── compare ─────────────────────────────────────────────────
+    get compared() {
+      if (!this.compareUrl || this.sweeping || !this.resultUrl || this.compareUrl === this.resultUrl) return null;
+      return this.session.find((b) => b.url === this.compareUrl) || null;
+    },
+    setCompare(on) {
+      const i = this.session.findIndex((b) => b.url === this.resultUrl);
+      const b = on && (this.session[i + 1] || this.session[i - 1]);
+      this.compareUrl = b ? b.url : null;
+      this.wipe = 50;
+      this.genReveal = false;
+      this.pane = 'image';
+    },
+    // Comparing, a click picks the right side; the shown result stays.
+    pickResult(b) {
+      if (!this.compared) this.showResult(b);
+      else if (b.url !== this.resultUrl) { this.compareUrl = b.url; this.genReveal = false; }
+    },
+    get compareRows() {
+      const a = this.session.find((b) => b.url === this.resultUrl), b = this.compared;
+      if (!a || !b) return [];
+      const rows = this.settingChanges(a.settings || [], b.settings || []);
+      if (a.seed !== b.seed) rows.push({ label: 'Seed', a: a.seed, b: b.seed });
+      if (this.runSeconds(a) && this.runSeconds(b)) rows.push({ label: 'Time', a: this.runSeconds(a) + ' s', b: this.runSeconds(b) + ' s' });
+      return rows;
+    },
+    keepResult() {
+      if (!this.resultUrl) return;
+      this.pane = 'image';
+      this.addResult({
+        url: this.resultUrl, path: this.resultPath, seed: this.lastSeed, info: this.info,
+        nsfw: this._promptNsfw[this.resultPath],
+      });
+    },
+    showResult(b) {
+      this.resultUrl = b.url;
+      this.resultPath = b.path;
+      this.lastSeed = b.seed;
+      this.info = b.info;
+      this.genReveal = false;
+    },
+    async resultToMode(mode) {
+      this.selectImage({ url: this.resultUrl, path: this.resultPath });
+      await this.sendToMode(mode);
+    },
+
     runGenerate() {
       return this.sweeping ? this.generateXyz() : this.generate();
     },
@@ -1703,7 +1982,7 @@ document.addEventListener('alpine:init', () => {
 
     async generate() {
       // A load in flight is fine: the job queues behind it.
-      if (!this.modelLoaded && !this.loadingModel) { this.flash('Load a model first'); return; }
+      if (!this.modelLoaded && !this.loadingModel) { this.needModel(); return; }
       const skip = this.skipFields();
       if (!skip) return;
       if (this.modelType === 'Anima' && this.form.teacacheOn && skip.slg_scale > 0 && skip.slg_layers.length) {
@@ -1729,11 +2008,7 @@ document.addEventListener('alpine:init', () => {
       this.progress = { step: 0, total: 0 };
       this.previewUrl = null;
       this.info = '';
-      this.batchResults = [];
-      this.resultPath = null;
-      this.genReveal = false;
-      this._promptNsfw = {};
-      this._visionNsfw = {};
+      this.pane = 'image';
       try {
         // Calibrate OSS for this steps/size/shift on first use, then generate,
         // under one click. The status is re-checked fresh.
@@ -1788,7 +2063,14 @@ document.addEventListener('alpine:init', () => {
         const batchCount = Math.max(1, Math.min(16, Math.floor(this.batchCount) || 1));
         if (batchCount > 1) {
           const promises = await this.submitBatch('/api/generate', payload, batchCount);
-          const results = await Promise.all(promises);
+          const results = await Promise.all(promises.map((p) => p.then((ev) => {
+            if (ev.type !== 'done') return ev;
+            const nsfw = { nsfw: !!ev.nsfw_prompt, rating: ev.prompt_rating };
+            if (ev.path) this._promptNsfw[ev.path] = nsfw;
+            ev.url = ev.image_url + '?t=' + Date.now();
+            this.addResult({ url: ev.url, path: ev.path, seed: ev.seed, info: ev.info, nsfw });
+            return ev;
+          })));
           this.previewUrl = null;
           let lastDone = null, nDone = 0, nErr = 0, nCancel = 0;
           for (const ev of results) {
@@ -1797,25 +2079,9 @@ document.addEventListener('alpine:init', () => {
             else if (ev.type === 'cancelled') nCancel++;
           }
           if (lastDone) {
-            // Keep every finished image for the strip; the canvas shows the
-            // last (FIFO on the single worker).
-            this.batchResults = results
-              .filter(ev => ev.type === 'done')
-              .map(ev => ({
-                url: ev.image_url + '?t=' + Date.now(),
-                seed: ev.seed,
-                path: ev.path,
-                nsfw: { nsfw: !!ev.nsfw_prompt, rating: ev.prompt_rating },
-              }));
-            for (const ev of results) {
-              if (ev.type === 'done' && ev.path) {
-                this._promptNsfw[ev.path] = { nsfw: !!ev.nsfw_prompt, rating: ev.prompt_rating };
-              }
-            }
-            const shown = this.batchResults[this.batchResults.length - 1];
-            this.resultPath = shown.path;
+            this.resultPath = lastDone.path;
             this.genReveal = false;
-            this.resultUrl = shown.url;
+            this.resultUrl = lastDone.url;
             this.info = `Batch: ${nDone} done`
               + (nErr ? `, ${nErr} errored` : '')
               + (nCancel ? `, ${nCancel} cancelled` : '')
@@ -1886,7 +2152,7 @@ document.addEventListener('alpine:init', () => {
     // ── x/y/z sweep ─────────────────────────────────────────────
     async generateXyz() {
       // Queue behind an in-flight load (see generate()).
-      if (!this.modelLoaded && !this.loadingModel) { this.flash('Load a model first'); return; }
+      if (!this.modelLoaded && !this.loadingModel) { this.needModel(); return; }
       // A Prompt S/R search term missing from both prompts makes every cell
       // identical. Same case-sensitive match as the backend's replace.
       const haystack = this.form.prompt + '\n' + this.form.neg;
@@ -1907,7 +2173,7 @@ document.addEventListener('alpine:init', () => {
       this.xyzNsfw = null;
       this.xyzPath = null;
       this.xyzReveal = false;
-      this.batchResults = [];
+      this.pane = 'image';
       const payload = {
         prompt: this.form.prompt, neg: this.form.neg,
         width: this.form.width, height: this.form.height,
@@ -2170,11 +2436,11 @@ document.addEventListener('alpine:init', () => {
         _modalState.prevFocus = null;
         // The previous element may be hidden by now (the gallery→upscale
         // handoff closes the lightbox), and focusing it would drop focus to
-        // <body>; fall back to the header gear.
+        // <body>; fall back to the nav's gear.
         if (prev && prev.isConnected && prev.offsetParent !== null) {
           prev.focus();
         } else {
-          const gear = this.$root.querySelector('.topbar .gear');
+          const gear = this.$root.querySelector('.rail .gear');
           if (gear) gear.focus();
         }
       }
@@ -2297,7 +2563,6 @@ document.addEventListener('alpine:init', () => {
           this.resultPath = ev.path || null;
           if (ev.path) this._promptNsfw[ev.path] = { nsfw: !!ev.nsfw_prompt, rating: ev.prompt_rating };
           this.genReveal = false;
-          this.batchResults = [];
           this.info = ev.info;
           this.closeUpscale();
           this.closeLightbox();
@@ -2413,7 +2678,6 @@ document.addEventListener('alpine:init', () => {
           this.resultPath = ev.path || null;
           if (ev.path) this._promptNsfw[ev.path] = { nsfw: !!ev.nsfw_prompt, rating: ev.prompt_rating };
           this.genReveal = false;
-          this.batchResults = [];
           this.info = ev.info;
           this.closeLightbox();
           this.tab = 'generate';
@@ -2533,7 +2797,7 @@ document.addEventListener('alpine:init', () => {
     observeSentinel(el) {
       new IntersectionObserver((entries) => {
         if (entries[0].isIntersecting) this.loadMoreGallery();
-      }, { rootMargin: '400px' }).observe(el);
+      }, { root: el.closest('.page'), rootMargin: '400px' }).observe(el);
     },
     loadMoreGallery() {
       if (this.galleryLimit >= this.gallery.length) return;
@@ -2766,6 +3030,7 @@ document.addEventListener('alpine:init', () => {
       }
       // A search-result list refetches on the next open/search.
       this.gallery = this.gallery.filter((g) => g.path !== path);
+      this.session = this.session.filter((b) => b.path !== path);
       this.buildGalleryGroups();
       if (this.gallery.length === 0) {
         this.closeLightbox();
@@ -2811,6 +3076,7 @@ document.addEventListener('alpine:init', () => {
       this.mode = mode;
       this.closeLightbox();
       this.tab = 'generate';
+      this.pane = 'prompt';
       this.resizeTextareas();
       this.flash('Sent to ' + { i2i: 'img2img', inpaint: 'inpaint', edit: 'edit' }[mode]);
     },
@@ -3041,6 +3307,7 @@ document.addEventListener('alpine:init', () => {
 
     switchExtTab(t) {
       this.tab = t.id;
+      this.$refs.extTabMount.closest('.page').scrollTop = 0;   // extensions share one page
     },
 
     // x-effect: mount/unmount the extension tab panel when `tab` changes.

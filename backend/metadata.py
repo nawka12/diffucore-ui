@@ -729,3 +729,101 @@ def workspace_fields(meta: dict) -> dict:
     if upscale:
         out["upscale"] = upscale
     return out
+
+
+def run_settings(meta: dict) -> list[dict]:
+    """What the run list compares between images: ``{label, value}`` under the UI's own
+    labels, the same for both metadata formats. ``sub`` marks a detail of another entry,
+    comparable only when both images have it; ``set`` holds the Settings values behind an
+    entry the form doesn't own. A standalone upscale or detailer pass has no Size."""
+    if not meta:
+        return []
+    f = workspace_fields(meta)
+    full = "size" in meta
+    out: list[dict] = []
+
+    def add(label, value, **extra):
+        try:
+            value = f"{float(value):g}"
+        except (TypeError, ValueError):
+            value = str(value).strip()
+        if value:
+            out.append({"label": label, "value": value, **extra})
+
+    def window(start, stop, by_sigma):
+        return f"σ {start:g} to {stop:g}" if by_sigma else f"{start:g} to {stop:g} of steps"
+
+    if meta.get("model"):
+        add("Model", model_hash.clean_model_name(str(meta["model"]), strip_ext=True))
+    for label, key in (("Sampler", "sampler"), ("Scheduler", "scheduler"), ("Steps", "steps"),
+                       ("CFG scale", "cfg_scale"), ("Shift", "shift"), ("Size", "size"),
+                       ("Denoising strength", "denoising_strength"),
+                       ("Reference image", "reference_attention"),
+                       ("Reference images", "edit_references")):
+        add(label, meta.get(key, ""))
+    if full:
+        by_sigma = "cfg_sigma" in meta
+        lo, _, hi = str(meta.get("cfg_sigma") or meta.get("cfg_interval") or "0-1").rpartition("-")
+        lo, hi = float(lo), float(hi)
+        if by_sigma:
+            add("CFG window", window(hi, lo, True), set={
+                "cfg_interval_unit": "sigma", "cfg_sigma_lo": lo, "cfg_sigma_hi": hi})
+        else:
+            add("CFG window", "all steps" if (lo, hi) == (0.0, 1.0) else window(lo, hi, False), set={
+                "cfg_interval_unit": "steps", "cfg_interval_start": lo, "cfg_interval_end": hi})
+    add("Cogent gate", meta.get("gate_reduce", ""), sub=True)
+
+    slg = f["slgScale"] > 0 and bool(f.get("slgLayers"))
+    if slg:
+        add("SLG scale", f["slgScale"])
+        add("SLG blocks", f["slgLayers"], sub=True)
+    if f.get("uncondSkip"):
+        add("Uncond skip blocks", f["uncondSkip"])
+    if slg or f.get("uncondSkip"):
+        by_sigma = f["slgUnit"] == "sigma"
+        add("Skip window", window(f["slgSigmaHi"], f["slgSigmaLo"], True) if by_sigma
+            else window(f["slgStart"], f["slgStop"], False), sub=True)
+    if f["fdgOn"]:
+        add("Frequency guidance", f"coarse CFG × {f['fdgLow']:g}")
+    if "reward" in meta:
+        add("Avoid negative tags", "on" if f["rewardNeg"] else "off", sub=True)
+        add("Fast reward read", "on" if f["rewardFast"] else "off", sub=True)
+    if f["lowresOn"]:
+        add("Half-res layout steps", f"until σ {f['lowresSigma']:g}")
+    if f["lowresCal"]:
+        add("Calibrated half-res", "on")
+    if f.get("teacacheOn"):
+        add("TeaCache", f["teacache"])
+        add("Never skip below σ", f["teacacheFloor"], sub=True)
+        add("Decision rule", f["teacacheRule"], sub=True)
+        if f["teacacheRule"] == "drift":
+            add("Calibrated coefficients", "on" if f["teacacheCalibrated"] else "off", sub=True)
+        add("Forecast basis", f["teacacheForecast"], sub=True)
+        add("Uncond threshold scale", meta.get("teacache_uncond_scale", 1), sub=True)
+    if f.get("deepcacheOn"):
+        add("DeepCache interval", f["deepcache"])
+    if f["forecastOn"]:
+        add("EWMA forecasting", f"{f['forecastRatio']:g} of steps below σ {f['forecastSigma']:g}")
+
+    det = f.get("detailer")
+    if det:
+        add("Detailer", ", ".join(m["model"] for m in det["models"]))
+        for label, key in (("confidence", "confidence"), ("strength", "strength"), ("padding", "padding"),
+                           ("mask blur", "blur"), ("dilation", "dilation"), ("max found", "maxDet"),
+                           ("negative", "neg")):
+            add(f"Detailer {label}", det.get(key, ""), sub=True)
+        add("Detailer prompt", " / ".join(m["prompt"] for m in det["models"] if m["prompt"]), sub=True)
+    up = f.get("upscale")
+    if up:
+        add("Upscaler", f"{up.get('scale', 0):g}×")
+        add("Upscaler base", up["base"] or "Lanczos", sub=True)
+        for label, key in (("denoise", "denoise"), ("tile size", "tile"), ("overlap", "overlap"),
+                           ("TeaCache", "teacache"), ("prompt", "prompt")):
+            add(f"Upscaler {label}", up.get(key, ""), sub=True)
+
+    prompt, loras = _split_loras(f.get("prompt", ""))
+    neg, neg_loras = _split_loras(f.get("neg", ""))
+    add("LoRA", ", ".join(f"{name} {weight}" for name, weight in loras + neg_loras))
+    add("Prompt", prompt)
+    add("Negative prompt", neg)
+    return out

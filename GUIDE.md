@@ -14,9 +14,13 @@ network/share flags, architecture, and status.
   and inpaint; the DiT families use
   soft, latent-mask inpaint (no dedicated inpaint model). Switch between them
   from the model bar.
-- **Unified Generate workspace**: one shared control panel with a
-  txt2img / img2img / inpaint mode toggle; switching modes keeps your prompt and
-  settings. Full sampler / scheduler / steps / CFG / seed controls.
+- **Unified Generate workspace**: prompt and inputs on the left, the image in
+  the middle, settings on the right, all on one screen without page scrolling.
+  Switching between txt2img / img2img / inpaint keeps your prompt and settings.
+  A closed settings section lists what is switched on inside it.
+- **Runs, Compare and Timeline**: results are listed under the image by what
+  changed between them, any two can be compared, and guidance windows can be
+  dragged on a picture of the run. See [Under the image](#under-the-image).
 - **X/Y/Z parameter sweep**: toggle it on inside txt2img to render a comparison
   grid across samplers, schedulers, steps, CFG, or seed. The assembled grid and
   every individual cell are saved to `outputs/`, sharing one seed for a fair
@@ -36,16 +40,16 @@ network/share flags, architecture, and status.
   drew, and which tags did little. See [Prompt X-ray](#prompt-x-ray-anima).
 - **Live preview**: watch the image form during sampling. A fast latent→RGB
   approximation (no VAE decode) streams a rough preview each step; toggle it off
-  in the Generate view. SD/SDXL and Anima. The result fills the window; turn off
-  Settings → Display → "Fit to window" for the older, smaller canvas.
+  in the Generate view. SD/SDXL and Anima. The result fits the window; turn off
+  Settings → Display → "Fit to window" to see it at its actual pixels.
 - **TeaCache**: opt-in sampling speedup for Anima that reuses the DiT's output on
   low-change steps, with a fidelity/speed threshold, a σ floor and optional
   calibration.
 - **CFG guidance interval**: opt-in speedup for Anima and SD/SDXL that applies
   CFG only in a middle fraction of the sampling run and skips the negative-prompt
   model pass outside it (Settings → Sampler defaults).
-- **DeepCache**: opt-in sampling speedup for SD/SDXL (chip under Sampling →
-  Advanced, with an interval of 2 to 5). Every Nth UNet evaluation runs in full and the others
+- **DeepCache**: opt-in sampling speedup for SD/SDXL (under Speed,
+  with an interval of 2 to 5). Every Nth UNet evaluation runs in full and the others
   reuse the deep up-path features, recomputing only the shallow blocks. The chip
   also applies to the detailer and the upscaler's tile passes, including the
   standalone Detail and Upscale actions.
@@ -82,8 +86,8 @@ network/share flags, architecture, and status.
     8 of 32). Above 0.15 there, forecast steps run back to back (all 8 from 0.25
     up) and fine detail (irises, hair strands) smears.
 - **Frequency guidance (Anima)** splits the CFG push into coarse shapes and fine detail (Sadat et al. 2025, FDG). Below σ 0.90 the coarse part gets "coarse CFG ×" times your CFG scale while fine detail keeps the full scale; above σ 0.90, where the layout is decided, guidance is unchanged. At CFG 7 the paper's SD3 setting is about 0.45 (3 coarse / 7 fine), aimed at less over-saturation and more detail. No extra model calls.
-- **Reference image (Anima)**: under Advanced, drop one picture of a character, outfit or logo
-  and the model copies its details without a LoRA (training-free reference
+- **Reference image (Anima)**: with **Add reference** under the prompt, give one picture of a
+  character, outfit or logo and the model copies its details without a LoRA (training-free reference
   attention). Each step the DiT also attends to the reference, noised to that
   step's level. **Side** places it next to the image and copies details (an
   outfit, a print) while keeping your prompt's scene; draw the item about as big
@@ -323,7 +327,9 @@ public.
 
 ### Load a model
 
-1. Pick a file in the **Model** dropdown. It lists everything in `checkpoints/`
+1. Open the model panel from the model name at the left of the status bar (it
+   opens by itself when nothing is loaded) and pick a file in the **Model**
+   dropdown. It lists everything in `checkpoints/`
    and `diffusion-models/`, sorted into sections by architecture (SDXL, SD 1.5,
    Anima, Krea 2, FLUX.1, FLUX.2, MOSS-Image, Z-Image), which is read from the file's header, so
    picking a file also picks the model type. Type to search. A file whose
@@ -334,7 +340,7 @@ public.
    switching models swaps in a fitting file when the current one is for another
    architecture. A FLUX all-in-one checkpoint needs nothing else; CLIP-L is for
    FLUX.1 only.
-3. Click **Load**. The status bar shows model info and VRAM usage. Loading a
+3. Click **Load**. The status bar shows the model and its VRAM usage. Loading a
    large model (e.g. Anima's multi-GB files) prints per-stage progress to the
    server terminal, so a slow load is distinguishable from a stuck one.
 
@@ -344,9 +350,37 @@ In the **Generate** view, pick a mode (**txt2img**, **img2img**, or
 **inpaint**), enter a prompt, adjust your sampler / steps / CFG, and click
 **Generate**. The sampler and scheduler dropdowns are grouped into sections and
 searchable: focus one and start typing (`2m sde` finds `dpmpp_2m_sde`), then
-pick with the arrow keys and Enter. Progress streams to a live bar, a rough **live preview** updates in
-the canvas as it samples (toggle it off beside the button), and the final result
-lands in the panel on the right.
+pick with the arrow keys and Enter. **Add LoRA** puts a LoRA's tag at the end of the prompt. Progress streams to a live bar, a rough **live preview** updates in
+the canvas as it samples (toggle it off above the image), and the final result
+takes its place. The status bar shows the running job; click it for the whole queue.
+
+On a phone, **Prompt**, **Image** and **Settings** are three views beside the
+**Generate** button.
+
+#### Under the image
+
+**Runs.** Each result joins the list under the image until the page is reloaded.
+Results that differ only by seed share a card, and a card's title is what changed
+since the generation before it, with the old value struck through: "Scheduler
+trifocal ~~beta_mix~~". Prompts list only the tags or sentences that changed.
+**Use settings** puts a card's settings back into the form, including the CFG
+window in Settings, and keeps your seed and the loaded model. The settings are read
+from the image's own metadata, so upscales and detailer passes are listed too. The
+knobs under Settings → Sampler & scheduler that it doesn't record (curvature, eta_max,
+the beta and linear_quadratic values) can't show up as a change.
+
+**Compare** splits the image: the shown result on the left of the line, the
+one before it on the right. Drag the line, or click another result to put it on
+the right. Below it are the settings that differ, each side's value under its own
+image, plus the time each took. The right side stays when you generate again, so you
+can keep testing against one reference.
+
+**Timeline** (Anima and MOSS-Image) draws the next run step by step: the noise
+curve, and a bar for every step CFG, SLG, Frequency guidance, Half-res, TeaCache or
+EWMA forecasting acts on. Drag a bar's end, or a whole CFG or SLG bar, and it snaps to
+the steps; the arrow keys do the same on a focused end. The number fields follow.
+Moving the CFG bar saves to Settings → Sampler & scheduler, since that is where the
+CFG window lives.
 
 For **img2img** and **inpaint**, drag an image onto the input zone (or click to
 browse); in **inpaint**, paint over the region to repaint; tune the brush size
@@ -1210,7 +1244,7 @@ pass is skipped entirely: each skipped step costs half as much.
   for every scheduler and step count: `0.1 / 0.69` ends CFG at σ 0.392 on
   `beta_mix` at 32 steps, 0.363 on `trifocal` at 32 and 0.331 on `trifocal`
   at 30. Set **CFG interval by** to *noise level (σ)* to pin the window instead,
-  so comparing schedulers or step counts compares only that. The SLG skip window has the same switch (**Skip window by**, Advanced).
+  so comparing schedulers or step counts compares only that. The SLG skip window has the same switch (**Skip window by**, under Guidance).
   - A step is guided when it *starts* inside the window (above "down to σ", at
     or below "from σ"), and it carries that guidance to the next stop. Put the
     edges between two stops, not on one, or a rounding digit decides the step.

@@ -235,10 +235,11 @@ sorted order, deferred, before Alpine initializes). Register UI through the
 global `window.DiffucoreExt`:
 
 ```js
-// A top-level tab (button in the main nav + a content area).
+// A top-level tab (button in the nav rail + a content area).
 window.DiffucoreExt.registerTab({
   id: 'your-extension',
   title: 'My Ext',
+  icon: 'M5 12h14M12 5v14',   // optional: SVG path data on a 24x24 grid, drawn as an outline
   mount(el)   { el.innerHTML = '<div x-data="...">...</div>'; },
   unmount(el) { /* optional: clean up listeners, etc. */ },
 });

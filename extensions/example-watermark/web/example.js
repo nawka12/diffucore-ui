@@ -90,6 +90,7 @@
   window.DiffucoreExt.registerTab({
     id: NAME,
     title: 'Watermark',
+    icon: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z',
     mount(el) {
       el.innerHTML = `
         <div style="max-width:560px">

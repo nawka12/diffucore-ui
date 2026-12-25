@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Callable, List, Literal, Optional
 
 import uvicorn
-from fastapi import FastAPI, UploadFile, File, Request, HTTPException
+from fastapi import FastAPI, UploadFile, File, Query, Request, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -2544,6 +2544,27 @@ def api_oss_status(steps: int, width: int, height: int, shift: float):
     return {"calibrated": ENGINE.oss_calibrated(steps, width, height, shift)}
 
 
+@app.get("/api/schedule")
+def api_schedule(family: Literal["Anima", "MOSS"], scheduler: str, shift: float = Query(gt=0),
+                 steps: int = Query(ge=1, le=150), width: int = Query(ge=64), height: int = Query(ge=64),
+                 strength: float = Query(1.0, gt=0.0, le=1.0)):
+    """The σ stops a run with these settings uses, for the Timeline."""
+    known = SCHEDULERS_ANIMA if family == "Anima" else SCHEDULERS_MOSS
+    if scheduler not in known:
+        raise HTTPException(400, f"unknown scheduler {scheduler!r}")
+    knobs = {}
+    if scheduler == "beta":
+        knobs = {"alpha": float(SETTINGS["beta_alpha"]), "beta": float(SETTINGS["beta_beta"])}
+    elif scheduler == "linear_quadratic":
+        knobs = {"threshold_noise": float(SETTINGS["lq_threshold"])}
+    try:
+        return {"sigmas": ENGINE.schedule_sigmas(
+            "anima" if family == "Anima" else "moss_image",
+            scheduler, steps, width, height, shift, strength, **knobs)}
+    except ValueError as e:   # e.g. too few steps for this scheduler
+        raise HTTPException(400, str(e)) from None
+
+
 @app.get("/api/gallery")
 def api_gallery(q: str = "", model: str = "", sampler: str = "", scheduler: str = "",
                 lora: str = "", size: str = "", seed: str = "", rating: str = "",
@@ -2782,13 +2803,14 @@ def api_gallery_delete(path: str, permanent: bool = False):
 
 @app.get("/api/metadata")
 def api_metadata(path: str):
-    """Raw and workspace-normalised metadata for a gallery image."""
+    """Raw and workspace-normalised metadata for a gallery image, and the settings
+    the run list compares."""
     target = (OUTPUTS_DIR / path).resolve()
     if OUTPUTS_DIR.resolve() not in target.parents or not target.is_file():
-        return {"raw": "", "fields": {}}
+        return {"raw": "", "fields": {}, "settings": []}
     raw = md.read_png_metadata(str(target))
-    fields = md.workspace_fields(md.parse_metadata(raw))
-    return {"raw": raw, "fields": fields}
+    meta = md.parse_metadata(raw)
+    return {"raw": raw, "fields": md.workspace_fields(meta), "settings": md.run_settings(meta)}
 
 
 @app.post("/api/metadata/parse")

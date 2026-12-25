@@ -77,9 +77,10 @@ from diffucore import (
 )
 from diffucore.models._int8 import Int8Linear
 from diffucore.pipelines._flux import _flux2_unpatchify_latents
-from diffucore.pipelines._moss import MOSS_UNCOND_SKIP
+from diffucore.pipelines._moss import MOSS_UNCOND_SKIP, moss_schedule
 from diffucore.loading import read_header
 from diffucore.runtime import ConditioningCache, DevicePolicy
+from diffucore.sampling import flow_matching_dynamic_shift, flow_matching_schedule, flow_table_schedule
 from diffucore.sampling.samplers import REWARD_SAMPLERS
 
 from utils import checkpoint_path, lora_path, diffusion_model_path, vae_path, te_path
@@ -1459,6 +1460,25 @@ class Engine:
         if not p.exists():
             return None
         return _read_cache_json(p)
+
+    def schedule_sigmas(self, family: str, scheduler: str, steps: int, width: int, height: int,
+                        shift: float, strength: float = 1.0, **knobs) -> list[float]:
+        """The σ stops an Anima or MOSS-Image run with these settings uses, built as
+        the pipelines build them. Empty for an OSS schedule not calibrated yet."""
+        if scheduler == "oss" and strength >= 1.0:
+            sigmas = [float(s) for s in self._load_oss_sigmas(steps, width, height, shift) or []]
+            return sigmas + [0.0] if sigmas and sigmas[-1] else sigmas
+        scheduler = "flow" if scheduler == "oss" else scheduler   # as _degrade_oss
+        total = int(steps / strength)
+        if family == MODEL_FAMILY_MOSS:
+            sigmas, _ = moss_schedule(scheduler, total, width, height, shift, "cpu", **knobs)
+        elif scheduler in ("flow", "flow_dyn"):
+            if scheduler == "flow_dyn":
+                shift = flow_matching_dynamic_shift((height // 16) * (width // 16))
+            sigmas = flow_matching_schedule(total, shift=shift, device="cpu", dtype=torch.float32)
+        else:
+            sigmas = flow_table_schedule(scheduler, shift, total, **knobs)
+        return sigmas[-(steps + 1):].tolist()
 
     def _degrade_oss(self, scheduler: str) -> str:
         """Swap ``oss`` for a plain scheduler outside full-trajectory t2i
