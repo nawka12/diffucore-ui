@@ -51,6 +51,8 @@ family from the file, so there is no mode to switch.
   with an optional ESRGAN base, so big outputs fit in modest VRAM.
 - **X/Y/Z sweeps**: a comparison grid across sampler, scheduler, steps, CFG,
   seed, text encoder or SLG scale and blocks.
+- **Prompt X-ray** (Anima): see which part of a finished image each tag drew, and
+  which tags did little.
 - **Prompt enhance** (Krea 2, Anima): a vision-language model expands a short
   prompt into a detailed one.
 

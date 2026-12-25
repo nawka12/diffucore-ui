@@ -51,6 +51,7 @@ from utils import (
 from xyz_grid import generate_xyz_grid, resolve_values, PARAM_TYPES as XYZ_PARAM_TYPES
 import metadata as md
 import model_arch
+from model_hash import clean_model_name
 import gallery_search
 import tagger as tagger_mod
 from auth import (
@@ -591,6 +592,10 @@ class EnhancePromptPayload(BaseModel):
     prompt: str = ""
 
 
+class XrayPayload(BaseModel):
+    path: str                        # gallery path of a saved image
+
+
 # ── helpers ─────────────────────────────────────────────────────────
 
 def _decode_image(data: str) -> Image.Image:
@@ -619,6 +624,14 @@ def _decode_mask(data: str) -> Image.Image:
     if img.mode in ("RGBA", "LA", "PA") or "A" in img.getbands():
         return img.split()[-1]
     return img.convert("L")
+
+
+def _saved_image(path: str) -> Path:
+    """The file behind a gallery path, or a 404."""
+    target = (OUTPUTS_DIR / path).resolve()
+    if OUTPUTS_DIR.resolve() not in target.parents or not target.is_file():
+        raise HTTPException(status_code=404, detail="Image not found")
+    return target
 
 
 def _output_url(path: Path) -> str:
@@ -1158,7 +1171,7 @@ class Job:
     def __init__(self, kind: str, label: str, run: Callable[["Job"], dict],
                  *, priority: int = 0):
         self.id = next(_job_ids)
-        self.kind = kind            # generate | xyz | calibrate | load | install | update | tag | enhance
+        self.kind = kind            # generate | xyz | calibrate | load | install | update | tag | enhance | xray
         self.label = label
         self.run = run              # run(job) -> result dict; may raise _Cancelled
         self.status = "queued"      # queued | running | done | error | cancelled
@@ -1447,7 +1460,7 @@ EXTENSIONS = ExtensionLoader(
 
 
 # Job kinds that set their own prompt-tag LoRAs, or never sample.
-_KEEPS_TAG_LORAS = {"generate", "xyz", "tag", "enhance"}
+_KEEPS_TAG_LORAS = {"generate", "xyz", "tag", "enhance", "xray"}
 
 
 def _drop_tag_loras_for(job: Job) -> None:
@@ -2252,6 +2265,51 @@ async def api_enhance_prompt(p: EnhancePromptPayload):
             p.prompt, progress_callback=on_progress,
             enhancer_model=SETTINGS["enhancer_model"], int8=SETTINGS["enhancer_int8"])}
     job = Job("enhance", "enhance prompt", run, priority=5)
+    _enqueue(job)
+    return {"job": job.id}
+
+
+@app.post("/api/xray")
+async def api_xray(p: XrayPayload):
+    """Map each tag of a saved image's own prompt to the pixels it is responsible
+    for. Runs ahead of queued generations: someone is waiting on it."""
+    if ENGINE.loaded_family != "anima":
+        raise HTTPException(status_code=400, detail="Prompt X-ray needs a loaded Anima model")
+    target = _saved_image(p.path)
+    meta = md.parse_metadata(md.read_png_metadata(str(target)))
+    try:
+        prompt, prompt_loras = ENGINE.parse_lora_prompt(meta.get("prompt") or "")
+        loras = prompt_loras + ENGINE.parse_lora_prompt(meta.get("negative_prompt") or "")[1]
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if not prompt.strip():
+        raise HTTPException(status_code=400, detail="This image has no prompt saved in it")
+
+    def run(job: Job) -> dict:
+        on_progress, _ = _make_callbacks(job)
+        with Image.open(target) as f:
+            image = f.convert("RGB")
+        if loras:
+            ENGINE.apply_temp_loras(loras)
+        else:
+            ENGINE.clear_temp_loras()
+        x = ENGINE.prompt_xray(image, prompt, progress_callback=on_progress)
+        _, h, w = x.regions.shape
+        # SwarmUI metadata drops the extension, A1111's keeps it.
+        reader, maker = (clean_model_name(n, strip_ext=True)
+                         for n in (ENGINE.loaded_name, meta.get("model") or ""))
+        return {"xray": {
+            "w": w, "h": h,
+            # Named only when it isn't the model that made the image.
+            "reader": "" if maker in ("", reader) else reader,
+            # As in prompt enhance, the LoRA tags go back on the end.
+            "trimmed": " ".join([x.trimmed, *(f"<lora:{n}:{w:g}>" for n, w in prompt_loras)]) if x.trimmed else "",
+            "tags": [{"text": t, "strength": round(s, 1), "weak": weak}
+                     for t, s, weak in zip(x.tags, x.strength, x.weak)],
+            # One byte per cell, tag after tag.
+            "regions": base64.b64encode((x.regions * 255).round().byte().numpy().tobytes()).decode(),
+        }}
+    job = Job("xray", f"X-ray {target.name}", run, priority=5)
     _enqueue(job)
     return {"job": job.id}
 

@@ -32,6 +32,8 @@ network/share flags, architecture, and status.
   re-running low-denoise img2img over overlapping tiles and feather-blending them
   back, so large factors fit in modest VRAM. Optional **ESRGAN** base (via
   `spandrel`) for genuine detail; Lanczos otherwise. Works on every family.
+- **Prompt X-ray (Anima)**: open any saved image and see which part of it each tag
+  drew, and which tags did little. See [Prompt X-ray](#prompt-x-ray-anima).
 - **Live preview**: watch the image form during sampling. A fast latent→RGB
   approximation (no VAE decode) streams a rough preview each step; toggle it off
   in the Generate view. SD/SDXL and Anima. The result fills the window; turn off
@@ -1318,6 +1320,30 @@ A `"quoted phrase"` matches whole words only, `-word` excludes, and
 **Filters** opens exact-match dropdowns (model, sampler, scheduler, LoRA, size,
 each with its image count), a seed box, a date range and rating chips; they
 combine with the search box.
+
+### Prompt X-ray (Anima)
+
+**X-ray**, on a result or in the gallery viewer, shows what each piece of the
+image's own prompt is responsible for. Hover a tag to light up its region, or
+hover the image to see which tag drew that spot; click or tap to keep one. The
+prompt is split at commas, sentence ends and newlines, so prose works too.
+
+How it reads the image: at three noise levels (σ 0.6, 0.75 and 0.88) the model
+looks at the noised image with the full prompt, then again with one piece deleted.
+Where its x0 estimate moves is what that piece was holding in place. Any edit to a
+prompt stirs the areas the model is unsure about, so every map is divided by what
+two meaningless edits do (an extra comma, a leading space). A tag's bar is its peak
+as a multiple of that, on a log scale; under 3× it is listed as **Little effect**.
+
+- **Load to Generate without these** loads the image's settings, seed included, with
+  the "Little effect" tags taken out of the prompt.
+- "Little effect" means the image survives without that tag. Two tags that say the
+  same thing can both land there, since each covers for the other.
+- It uses the loaded model and the image's own LoRA tags. When another model made
+  the image, the viewer says so.
+- It runs at half size: about 0.4 s per tag plus 1 s on an RTX 2060 at 1024×1536
+  (int8 and fused glue on). It joins the queue ahead of waiting generations.
+- Not with CUDA Graphs or torch.compile, which are fixed to one size.
 
 ### Extend the UI
 

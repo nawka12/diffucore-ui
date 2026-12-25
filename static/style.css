@@ -975,6 +975,105 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 .lb-count { font-family: var(--mono); font-size: 12px; color: var(--txt-3); }
 .lb-panel .meta { margin-top: 12px; max-height: 30vh; }
 
+/* ── prompt X-ray ─────────────────────────────────────────────── */
+.xray { flex-direction: row; }
+.xr-stage {
+  position: relative;
+  z-index: 1;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  margin: 16px;
+  display: grid;
+  place-items: center;
+  container-type: size;
+  pointer-events: none;            /* beside the image, a click reaches the backdrop */
+}
+/* The largest box of the image's aspect that fits the stage, so the canvas and
+   the image share it exactly. */
+.xr-fit {
+  position: relative;
+  width: min(100cqw, 100cqh * var(--ar));
+  aspect-ratio: var(--ar);
+  cursor: crosshair;
+  pointer-events: auto;
+  touch-action: none;
+}
+.xr-fit img, .xr-fit canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--r);
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.xr-fit img { transition: filter 180ms ease; }
+.xr-fit.lit img { filter: grayscale(0.9) brightness(0.32); }
+.xr-fit.scan { cursor: progress; overflow: hidden; }
+.xr-fit.scan img { filter: brightness(0.55); }
+.xr-fit.scan::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(transparent 44%, var(--accent) 50%, transparent 56%);
+  opacity: 0.45;
+  animation: xr-scan 2.4s ease-in-out infinite alternate;
+}
+@keyframes xr-scan { from { transform: translateY(-50%); } to { transform: translateY(50%); } }
+@media (prefers-reduced-motion: reduce) { .xr-fit.scan::after { animation: none; } }
+.xr-tip {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 14px));
+  max-width: 260px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(0,0,0,0.82);
+  border: 1px solid var(--accent);
+  color: var(--txt);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.xr-panel {
+  width: 340px;
+  max-height: none;
+  padding: 64px 18px 18px;         /* clear of the close button */
+  border-top: none;
+  border-left: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.xr-wait { display: flex; align-items: center; gap: 10px; }
+.xr-wait .bar { flex: 1; }
+.xr-group { display: flex; flex-direction: column; gap: 8px; }
+.xr-label { font-size: 12px; color: var(--txt-3); overflow-wrap: anywhere; }
+.xr-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.xr-group > .btn { align-self: flex-start; margin-top: 4px; }
+.xr-tag {
+  max-width: 100%;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  color: var(--txt);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  /* The fill is the tag's strength. */
+  background: linear-gradient(90deg, rgba(232,160,101,0.30) calc(var(--s) * 100%), transparent 0);
+}
+.xr-tag.weak { color: var(--txt-3); background: none; }
+.xr-tag.on { border-color: var(--accent); color: var(--accent); }
+@media (max-width: 800px) {
+  .xray { flex-direction: column; }
+  .xr-stage { margin: 12px; }
+  .xr-panel { width: auto; max-height: 42vh; padding: 14px 16px; border-left: none; border-top: 1px solid var(--line); }
+}
+
 /* ── standalone upscale popover ──────────────────────────────── */
 .upscale-pop {
   position: fixed;

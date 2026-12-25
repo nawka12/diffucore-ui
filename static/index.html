@@ -1002,6 +1002,9 @@
              x-text="sweeping ? xyzInfo : info"></div>
         <button class="btn small wide" x-show="resultUrl && !sweeping && !busy" @click="openUpscale()">Upscale</button>
         <button class="btn small wide" x-show="resultUrl && !sweeping && !busy" @click="openDetail()">Detail</button>
+        <button class="btn small wide" x-show="xrayAvailable && resultPath && resultUrl && !sweeping && !busy"
+                :disabled="resultBlurred" @click="openXray({ path: resultPath, url: resultUrl })"
+                title="See which part of the image each tag drew">X-ray</button>
       </div>
     </section>
 
@@ -1163,6 +1166,9 @@
             <button class="btn small" @click="sendToMode('inpaint')">To inpaint</button>
             <button class="btn small" @click="openUpscale()">Upscale</button>
             <button class="btn small" @click="openDetail()">Detail</button>
+            <button class="btn small" x-show="xrayAvailable && selectedFields?.prompt"
+                    :disabled="lbBlurred && !lbReveal" @click="openXray(selected)"
+                    title="See which part of the image each tag drew">X-ray</button>
             <button class="btn small primary" @click="loadToWorkspace()">Load to Generate</button>
             <button class="btn small"
                     :class="{danger: deleteConfirm}"
@@ -1172,6 +1178,51 @@
           </div>
         </div>
         <pre class="meta" x-show="lightbox.info" x-text="selectedMeta || 'No metadata.'"></pre>
+      </div>
+    </div>
+
+    <!-- ── PROMPT X-RAY (after the lightbox, so one Escape closes only this) ── -->
+    <div class="lightbox xray" x-cloak x-show="xray.open" x-transition.opacity
+         x-effect="modalA11y($el, xray.open, 'Prompt X-ray')"
+         @keydown.escape.window="closeXray()" @keydown="modalTab($event, $el)">
+      <div class="lb-backdrop" @click="closeXray()"></div>
+      <button class="lb-close" @click="closeXray()" aria-label="Close">✕</button>
+      <div class="xr-stage">
+        <div class="xr-fit" :class="{lit: xrayActive >= 0, scan: xray.job}" :style="'--ar:' + xray.aspect"
+             @pointermove="xrayPoint($event)" @pointerdown="xrayPoint($event); if (xray.hover >= 0) xray.pin = xray.hover" @pointerleave="xray.hover = -1; xray.tip = null">
+          <img :src="xray.url" alt="">
+          <canvas x-ref="xrayCanvas" x-effect="xrayActive, xray.tags, xray.url, drawXray()"></canvas>
+          <span class="xr-tip" x-show="xray.tip && xray.hover >= 0"
+                :style="xray.tip ? `left:${xray.tip.x}%;top:${xray.tip.y}%` : ''"
+                x-text="xray.hover >= 0 ? xray.tags[xray.hover].text : ''"></span>
+        </div>
+      </div>
+      <div class="lb-panel xr-panel">
+        <div class="xr-wait" x-show="xray.job">
+          <div class="bar"><div class="fill" :style="`transform:scaleX(${xrayProgress})`"></div></div>
+          <span class="lb-count" x-text="runningJob === xray.job ? Math.round(xrayProgress * 100) + '%' : 'Queued'"></span>
+          <button class="btn small" @click="closeXray()">Cancel</button>
+        </div>
+        <template x-for="weak in [false, true]" :key="weak">
+          <div class="xr-group" x-show="xray.tags.some(t => t.weak === weak)">
+            <span class="xr-label" x-text="weak ? 'Little effect' : 'Drew this'"></span>
+            <div class="xr-tags">
+              <template x-for="(t, i) in xray.tags" :key="i">
+                <button type="button" class="xr-tag" x-show="t.weak === weak"
+                        :class="{on: xrayActive === i, weak}" :aria-pressed="xray.pin === i"
+                        :style="`--s:${xrayBar(t.strength)}`"
+                        @mouseenter="xray.hover = i; xray.tip = null" @mouseleave="xray.hover = -1"
+                        @focus="xray.hover = i; xray.tip = null" @blur="xray.hover = -1"
+                        @click="xray.pin = xray.pin === i ? -1 : i; xray.hover = -1"
+                        x-text="t.text"></button>
+              </template>
+            </div>
+            <template x-if="weak && xray.trimmed">
+              <button class="btn small" @click="loadXrayTrimmed()">Load to Generate without these</button>
+            </template>
+          </div>
+        </template>
+        <span class="xr-label" x-show="xray.reader" x-text="'Read by ' + xray.reader + ', not the model that made it'"></span>
       </div>
     </div>
 

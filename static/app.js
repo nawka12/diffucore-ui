@@ -25,6 +25,8 @@ window.DiffucoreExt = (function () {
 
 // Kept outside the Alpine state so DOM nodes never pass through its reactive proxy.
 const _modalState = { active: null, prevFocus: null };
+// The open X-ray's pixels: one byte per cell, tag after tag, and the loaded <img>.
+const _xrayData = { regions: null, img: null, opening: false };
 
 // ── fetch helper ──────────────────────────────────────────────────
 // fetch + JSON parse that fails loudly: a non-2xx throws an Error carrying the
@@ -406,6 +408,9 @@ document.addEventListener('alpine:init', () => {
     selectedMeta: '',
     selectedFields: {},
     lightbox: { open: false, index: 0, info: false },
+    // Prompt X-ray viewer. ``hover`` (a tag under the pointer) wins over ``pin``.
+    xray: { open: false, path: '', url: '', trimmed: '', aspect: 1, job: null, tags: [], w: 0, h: 0, reader: '',
+            hover: -1, pin: -1, tip: null, fromLightbox: false },
     // Reset on every navigation so a revealed image never carries over.
     lbReveal: false,
     deleteConfirm: false,   // two-click confirm in the lightbox Delete button
@@ -520,6 +525,7 @@ document.addEventListener('alpine:init', () => {
     },
     // Edit mode needs the LOADED model to be FLUX.2, not just the rack's pick.
     get editAvailable() { return this.modelLoaded && this.loadedFamily === 'flux2'; },
+    get xrayAvailable() { return this.modelLoaded && this.loadedFamily === 'anima'; },
     // Distilled klein has no guidance embedding, so CFG does nothing.
     get isKleinDistilled() {
       return this.modelType === 'FLUX' && this.modelArch === 'flux2' && this.modelSource === 'dit'
@@ -2610,6 +2616,118 @@ document.addEventListener('alpine:init', () => {
     lbTouchEnd(e) {
       const dx = e.changedTouches[0].clientX - this._touchX;
       if (Math.abs(dx) > 40) (dx < 0 ? this.lbNext() : this.lbPrev());
+    },
+
+    // ── prompt X-ray ─────────────────────────────────────────────
+    get xrayActive() { return this.xray.hover >= 0 ? this.xray.hover : this.xray.pin; },
+    get xrayProgress() {
+      return this.runningJob === this.xray.job && this.runProg.total
+        ? this.runProg.step / this.runProg.total : 0;
+    },
+    // Strength runs from 1x (a meaningless edit) to about 30x.
+    xrayBar(s) { return Math.min(1, Math.max(0, Math.log2(s) / 5)).toFixed(3); },
+
+    async openXray(src) {
+      if (_xrayData.opening) return;   // a double click would queue two jobs
+      _xrayData.opening = true;
+      const fromLightbox = this.lightbox.open;
+      const img = new Image();
+      img.src = src.url;
+      let r;
+      try {
+        await img.decode();
+        r = await fetchJSON('/api/xray', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: src.path }),
+        });
+      } catch (e) {
+        this.flash('X-ray failed: ' + e.message);
+        return;
+      } finally {
+        _xrayData.opening = false;
+      }
+      const done = new Promise((resolve) => { this._jobWaiters[r.job] = resolve; });
+      _xrayData.regions = null;
+      _xrayData.img = img;
+      Object.assign(this.xray, {
+        open: true, path: src.path, url: src.url, trimmed: '', aspect: img.naturalWidth / img.naturalHeight, job: r.job,
+        tags: [], reader: '', hover: -1, pin: -1, tip: null, fromLightbox,
+      });
+      this.lightbox.open = false;
+      const ev = await done;
+      if (this.xray.job !== r.job) return;   // closed meanwhile
+      this.xray.job = null;
+      if (ev.type !== 'done') {
+        if (ev.type === 'error') this.flash('X-ray failed: ' + ev.message);
+        this.closeXray();
+        return;
+      }
+      const x = ev.xray;
+      _xrayData.regions = Uint8Array.from(atob(x.regions), (c) => c.charCodeAt(0));
+      const strongest = x.tags.reduce((b, t, i) => (t.strength > x.tags[b].strength ? i : b), 0);
+      Object.assign(this.xray, { tags: x.tags, w: x.w, h: x.h, reader: x.reader, trimmed: x.trimmed, pin: strongest });
+    },
+    closeXray() {
+      if (!this.xray.open) return;
+      const job = this.xray.job;
+      Object.assign(this.xray, { open: false, job: null, hover: -1, pin: -1, tip: null });
+      if (job) this.cancel(job);
+      if (this.xray.fromLightbox) this.lightbox.open = true;
+    },
+    // loadToWorkspace() with the prompt cut down to the tags that drew something.
+    async loadXrayTrimmed() {
+      let r;
+      try { r = await fetchJSON('/api/metadata?path=' + encodeURIComponent(this.xray.path)); }
+      catch (e) { this.flash('Could not load the settings: ' + e.message); return; }
+      const dropped = this.xray.tags.filter((t) => t.weak).map((t) => t.text);
+      this.applyFields({ ...r.fields, prompt: this.xray.trimmed });
+      this.xray.fromLightbox = false;   // on to Generate, not back to the gallery
+      this.closeXray();
+      this.tab = 'generate';
+      this.resizeTextareas();
+      this.flash('Loaded without: ' + dropped.join(', '));
+    },
+
+    // The tag that peaks under the pointer. Each tag counts relative to its own
+    // peak, so a small object wins over a big one that also touches the spot.
+    xrayPoint(e) {
+      const { w, h, tags } = this.xray, regions = _xrayData.regions;
+      if (!regions) return;
+      const box = e.currentTarget.getBoundingClientRect();
+      const fx = (e.clientX - box.left) / box.width, fy = (e.clientY - box.top) / box.height;
+      if (fx < 0 || fy < 0 || fx >= 1 || fy >= 1) return;
+      const cell = Math.floor(fy * h) * w + Math.floor(fx * w);
+      let best = -1, level = 40;
+      tags.forEach((t, i) => {
+        const v = regions[i * w * h + cell];
+        if (!t.weak && v > level) { best = i; level = v; }
+      });
+      this.xray.hover = best;
+      this.xray.tip = { x: fx * 100, y: fy * 100 };
+    },
+
+    // Paint the image in full colour inside the active tag's region; CSS dims the
+    // copy underneath.
+    drawXray() {
+      const canvas = this.$refs.xrayCanvas, i = this.xrayActive;
+      const { w, h } = this.xray, { regions, img } = _xrayData;
+      if (!canvas || !img) return;
+      const scale = Math.min(1, 1536 / Math.max(img.naturalWidth, img.naturalHeight));
+      canvas.width = Math.round(img.naturalWidth * scale);
+      canvas.height = Math.round(img.naturalHeight * scale);
+      if (!regions || i < 0) return;
+      const mask = document.createElement('canvas');
+      mask.width = w; mask.height = h;
+      const px = new ImageData(w, h);
+      for (let c = 0; c < w * h; c++) px.data[c * 4 + 3] = regions[i * w * h + c];
+      mask.getContext('2d').putImageData(px, 0, 0);
+      const g = canvas.getContext('2d');
+      g.imageSmoothingQuality = 'high';
+      g.filter = `blur(${Math.round(canvas.width / w / 2)}px)`;   // hide the cell grid
+      g.drawImage(mask, 0, 0, canvas.width, canvas.height);
+      g.filter = 'none';
+      g.globalCompositeOperation = 'source-in';
+      g.drawImage(img, 0, 0, canvas.width, canvas.height);
     },
 
     async loadToWorkspace() {

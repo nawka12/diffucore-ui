@@ -57,6 +57,7 @@ except Exception:
 from diffucore import (
     anima_calibrate_oss,
     anima_calibrate_teacache,
+    anima_prompt_xray,
     apply_lora,
     clear_loras as clear_bundle_loras,
     fa2_turing_available,
@@ -1512,6 +1513,19 @@ class Engine:
             del enhancer, run
             self._reclaim_memory()
         return " ".join([out, *tags])
+
+    def prompt_xray(self, image: Image.Image, prompt: str,
+                    progress_callback: Callable[[int, int], None] | None = None):
+        """Which part of ``image`` each piece of ``prompt`` is responsible for (a
+        diffucore ``PromptXray``). Reads with the weights as they are now, so fuse the
+        image's own LoRAs first."""
+        if self.loaded_family != MODEL_FAMILY_ANIMA:
+            raise RuntimeError("Prompt X-ray needs a loaded Anima model")
+        try:
+            return anima_prompt_xray(self._loaded.model, image, prompt,
+                                     progress_callback=progress_callback)
+        finally:
+            self._reclaim_memory()
 
     def calibrate_oss(
         self, *, prompt: str, negative_prompt: str = "",
