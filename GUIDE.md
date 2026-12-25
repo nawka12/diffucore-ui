@@ -354,6 +354,21 @@ LoRAs can be activated inline: `a castle in autumn, <lora:autumn_style:0.8>`.
 The tag set stays loaded between images, so only the first image after a change
 of LoRAs or weights pays the load.
 
+Parentheses in a tag work with or without the A1111 backslash:
+`enterprise (azur lane)` and `enterprise \(azur lane\)` are the same prompt on
+every family. On SD and SDXL keep the backslash, since a bare `(` means emphasis
+there.
+
+> Before 2026-12-24, Anima, Krea 2, MOSS-Image, Z-Image and FLUX read the
+> backslashes as part of the name, and Anima drew some characters as someone else
+> because of it. An old seed with `\(` in its prompt therefore gives a different image now;
+> type `\\(` for the old reading.
+
+`(red scarf:1.3)` gives a tag more weight on Anima, SD and SDXL, and `:0.7` less.
+On Anima going up is a gentle nudge that acts mostly in the first steps, and does
+next to nothing for a character name; going down to 0 is the same as deleting the
+tag. The other families read it as plain text.
+
 > **The first image is slower**, and so is the first image at each new
 > resolution. The first generation pays a one-time GPU warmup (CUDA kernel
 > loading + cuDNN autotune) that later images reuse, so subsequent images at the
