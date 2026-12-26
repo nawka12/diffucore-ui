@@ -229,11 +229,11 @@ document.addEventListener('alpine:init', () => {
     familyMemory: {},
     zimageVariant: 'turbo',   // 'turbo' | 'base'; follows the DiT filename until overridden
     mossUncondSkip: [22],  // the reference default, replaced by the backend's
-    enhancing: false,
-    // The prompt before the last Enhance and what it became; Undo shows while
-    // the box still holds the enhanced text.
-    promptBeforeEnhance: null,
-    enhancedPrompt: null,
+    enhancing: null,   // 'tags', 'sentences', 'rewrite' or 'edit' while that runs
+    editRequest: '',   // what 'edit' changes
+    // What Enhance did to the prompt, oldest first: {style, before, after}. Undo
+    // shows while the box still holds the last result.
+    enhanceSteps: [],
     uiId: 'diffucore-ui', diffId: 'diffucore',
 
     // ── shared option sets ──────────────────────────────────────
@@ -586,9 +586,9 @@ document.addEventListener('alpine:init', () => {
       return m ? m[1].replace(/\.safetensors$/i, '') : head;
     },
     get vramText() { return (/VRAM [\d.]+ GB/.exec(this.status) || [''])[0]; },
-    // Qwen3 / Qwen3-VL text-encoder files the Anima Enhance can run (no Qwen3.5).
+    // Text-encoder files that can write (Anima's small Qwen3.5 encoders can't).
     get enhancerModels() {
-      return this.tes.filter(n => ['qwen3vl', 'qwen3'].includes(this.fileKinds.tes[n]));
+      return this.tes.filter(n => ['qwen3vl', 'qwen3', 'qwen35_9b'].includes(this.fileKinds.tes[n]));
     },
     get krea2RawTooLarge() {
       return this.isKrea2 && this.krea2Variant === 'raw' && this.form.width * this.form.height > 1.3 * 1024 * 1024;
@@ -3177,36 +3177,56 @@ document.addEventListener('alpine:init', () => {
       }
     },
 
-    // Rewrite the prompt with Krea 2's text encoder (a queued job). Waits on
-    // its own id so a running generation keeps the progress bar.
-    async enhancePrompt() {
+    get lastEnhance() {
+      const step = this.enhanceSteps.at(-1);
+      return step && step.after === this.form.prompt ? step : null;
+    },
+
+    // Krea 2 rewrites the prompt; Anima adds 'tags' or 'sentences' to it, or does a
+    // 'rewrite' of it in sentences; 'edit' does what editRequest says (a queued job). Waits on its own id so a running generation keeps the progress bar.
+    async enhancePrompt(style = 'sentences') {
+      if (this.enhancing) return;
       if (!this.form.prompt.trim()) { this.flash('Write a prompt to enhance first'); return; }
-      this.enhancing = true;
+      const request = style === 'edit' ? this.editRequest.trim() : '';
+      if (style === 'edit' && !request) return;
+      this.enhancing = style;
       try {
-        const original = this.form.prompt;
+        // The same button again: another try at the same prompt. Another one builds on the result.
+        const last = this.lastEnhance, again = last?.style === style && last.request === request;
+        const original = again ? last.before : this.form.prompt;
         const r = await fetchJSON('/api/enhance_prompt', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ prompt: original }),
+          body: JSON.stringify({ prompt: original, style, request }),
         });
+        if (r.downloading) this.flash('Downloading the tag model (2 GB, first time only)');
         const ev = await new Promise((resolve) => { this._jobWaiters[r.job] = resolve; });
         if (ev.type === 'done') {
-          this.promptBeforeEnhance = original;
-          this.enhancedPrompt = ev.prompt;
+          const kept = again ? this.enhanceSteps.slice(0, -1) : last ? this.enhanceSteps : [];
+          this.enhanceSteps = [...kept, { style, request, before: original, after: ev.prompt }];
           this.form.prompt = ev.prompt;
           this.resizeTextareas();
+          if (style === 'edit') this.flash(this.promptChanges(original, ev.prompt), 'success');
         } else if (ev.type === 'error') {
-          this.flash('Enhance failed: ' + ev.message);
+          this.flash((style === 'edit' ? 'Change' : 'Enhance') + ' failed: ' + ev.message);
         }
       } catch (e) {
-        this.flash('Enhance failed: ' + e.message);
+        this.flash((style === 'edit' ? 'Change' : 'Enhance') + ' failed: ' + e.message);
       } finally {
-        this.enhancing = false;
+        this.enhancing = null;
       }
     },
 
+    // "white dress → maid, maid headdress", for the toast.
+    promptChanges(before, after) {
+      const parts = (s) => s.split(/[,\n]|(?<=[.!?])\s/).map((p) => p.trim()).filter(Boolean);
+      const [old, now] = [parts(before), parts(after)];
+      const short = (list) => { const s = list.join(', '); return s.length > 90 ? s.slice(0, 90) + '…' : s; };
+      const gone = short(old.filter((p) => !now.includes(p))), came = short(now.filter((p) => !old.includes(p)));
+      return gone && came ? `${gone} → ${came}` : came ? `Added ${came}` : `Removed ${gone}`;
+    },
+
     undoEnhance() {
-      this.form.prompt = this.promptBeforeEnhance;
-      this.promptBeforeEnhance = this.enhancedPrompt = null;
+      this.form.prompt = this.enhanceSteps.pop().before;
       this.resizeTextareas();
     },
 

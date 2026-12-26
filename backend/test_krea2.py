@@ -174,6 +174,12 @@ class _FakeEnhancer:
     def expand(self, text, **kw):
         self.seen.update(mode="expand", text=text, **kw)
         return text + ". It sleeps."
+    def describe(self, tags, **kw):
+        self.seen.update(mode="describe", text=tags, **kw)
+        return ["A girl smiles."]
+    def revise(self, tags, sentences, request, **kw):
+        self.seen.update(mode="revise", text=tags, request=request, **kw)
+        return ["cat -> dog"]
 
 
 def _fake_bundle_loaded(monkeypatch, family, seen, te="t.safetensors"):
@@ -213,8 +219,21 @@ def test_anima_enhance_runs_the_settings_model_as_expand(monkeypatch, tmp_path):
     out = ENGINE.enhance_prompt("1girl, @artist <lora:a:1>", enhancer_model="vl.safetensors")
     assert out == "1girl, @artist. It sleeps. <lora:a:1>"
     assert seen["mode"] == "expand" and seen["path"].endswith("vl.safetensors")
+    assert seen["looks"] == ""
+    ENGINE.enhance_prompt("1girl\nfujiwara no mokou<lora:a:1>", enhancer_model="vl.safetensors")
+    assert seen["looks"].startswith("Fujiwara no Mokou has very long white hair")
     with pytest.raises(FileNotFoundError):
         ENGINE.enhance_prompt("1girl", enhancer_model="missing.safetensors")
+    monkeypatch.setattr(engine_mod, "add_tags", lambda prompt, **kw: f"[{prompt}]")
+    assert ENGINE.enhance_prompt("1girl,\nfern <lora:a:1>", style="tags") == "[1girl,\nfern] <lora:a:1>"
+    out = ENGINE.enhance_prompt("best quality, @artist,\n1girl,<lora:a:1> smile", enhancer_model="vl.safetensors", style="rewrite")
+    assert out == "best quality, @artist. A girl smiles. <lora:a:1>"
+    assert seen["mode"] == "describe" and seen["text"] == "a girl, smile" and seen["make_room"] == ["dit", "vae", "te"]
+    out = ENGINE.enhance_prompt("1girl, <lora:a:1>,\ncat", enhancer_model="vl.safetensors", style="edit", request="a dog instead")
+    assert out == "1girl, <lora:a:1>,\ndog" and seen["mode"] == "revise" and seen["request"] == "a dog instead"
+    # A plain swap comes from the tables, without a model.
+    assert ENGINE.enhance_prompt("1girl, hatsune miku, vocaloid, cafe", enhancer_model="missing.safetensors", style="edit",
+                                 request="change to frieren") == "1girl, frieren, sousou no frieren, cafe"
     # A CUDA-Graphs backbone keeps its addresses: never parked.
     monkeypatch.setattr(ENGINE, "_cuda_graphs", True)
     ENGINE.enhance_prompt("1girl", enhancer_model="vl.safetensors")
@@ -230,6 +249,7 @@ def test_enhance_endpoint_needs_krea2_and_a_prompt(monkeypatch):
         assert c.post("/api/enhance_prompt", json={"prompt": "a fox"}).status_code == 400
         monkeypatch.setattr(ENGINE, "_loaded", _krea2())
         assert c.post("/api/enhance_prompt", json={"prompt": "  "}).status_code == 400
+        assert c.post("/api/enhance_prompt", json={"prompt": "a fox", "style": "edit", "request": " "}).status_code == 400
 
 
 def test_enhance_job_keeps_tag_loras():

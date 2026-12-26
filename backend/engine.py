@@ -14,6 +14,7 @@ import sys
 import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
@@ -84,7 +85,11 @@ from diffucore.sampling import flow_matching_dynamic_shift, flow_matching_schedu
 from diffucore.sampling.samplers import REWARD_SAMPLERS
 
 from utils import checkpoint_path, lora_path, diffusion_model_path, vae_path, te_path
+from character_looks import describe_characters
+from prompt_edit import edit_prompt, swap_character
+from prompt_rewrite import to_sentences
 from reward import reward_fn_for
+from tag_suggest import add_tags
 
 # Lookahead model calls per reward particle with "Fast reward read" on (the pipeline default is 6).
 REWARD_FAST_READ_EVALS = 3
@@ -1498,12 +1503,16 @@ class Engine:
     def enhance_prompt(
         self, prompt: str, seed: int | None = None,
         progress_callback: Callable[[int, int], None] | None = None,
-        enhancer_model: str = "", int8: bool = False,
+        enhancer_model: str = "", int8: bool = False, style: str = "sentences", request: str = "",
     ) -> str:
-        """Rewrite ``prompt`` with a Qwen3 / Qwen3-VL LM. Krea 2 runs its own
+        """Rewrite ``prompt`` with a Qwen3 / Qwen3-VL / Qwen3.5 LM. Krea 2 runs its own
         text encoder (Qwen3-VL-4B Instruct) into one descriptive paragraph;
         Anima runs ``enhancer_model`` (a text-encoders file) as a few-shot
-        completion that keeps the prompt verbatim and adds sentences after it.
+        completion that keeps the prompt verbatim and adds sentences after it,
+        told what the prompt's characters look like (``character_looks``), or with
+        ``style="tags"`` adds Danbooru tags (``tag_suggest``), or with
+        ``style="rewrite"`` turns the whole prompt into sentences (``prompt_rewrite``).
+        On both, ``style="edit"`` changes what ``request`` says (``prompt_edit``).
         ``<lora:…>`` tags are set aside and re-appended."""
         family = self.loaded_family
         if family not in (MODEL_FAMILY_KREA2, MODEL_FAMILY_ANIMA):
@@ -1512,6 +1521,11 @@ class Engine:
         text = " ".join(LORA_PROMPT_RE.sub(" ", prompt).split())
         if not text:
             raise ValueError("Write a prompt to enhance first")
+        if family == MODEL_FAMILY_ANIMA and style == "tags":
+            out = add_tags(LORA_PROMPT_RE.sub(" ", prompt).strip(), seed=seed, progress_callback=progress_callback)
+            return " ".join([out, *tags])
+        if style == "edit" and (swapped := swap_character(prompt, request)):
+            return swapped
         if family == MODEL_FAMILY_KREA2:
             path = te_path(self._loaded.te_name)
         else:
@@ -1526,7 +1540,14 @@ class Engine:
         room = [m for m in (model.backbone, model.vae, model.text_encoder, model.text_encoder_2)
                 if m is not None and not (m is model.backbone and self._cuda_graphs)]
         enhancer = load_prompt_enhancer(str(path), policy, int8=int8)
-        run = enhancer.enhance if family == MODEL_FAMILY_KREA2 else enhancer.expand
+        if style == "edit":   # LoRA tags stay where they are
+            run, text, tags = partial(edit_prompt, request=request, revise=enhancer.revise), prompt, []
+        elif family == MODEL_FAMILY_KREA2:
+            run = enhancer.enhance
+        elif style == "rewrite":
+            run, text = partial(to_sentences, describe=enhancer.describe), LORA_PROMPT_RE.sub(",", prompt)
+        else:
+            run = partial(enhancer.expand, looks=describe_characters(LORA_PROMPT_RE.sub(",", prompt)))
         try:
             out = run(text, seed=seed, progress_callback=progress_callback, make_room=room)
         finally:

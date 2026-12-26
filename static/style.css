@@ -1620,7 +1620,10 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
   padding: 10px; border: 1px solid var(--line); border-radius: var(--r);
 }
 .detail-model-head { display: flex; align-items: center; justify-content: space-between; }
-.prompt-actions { display: flex; gap: 14px; }
+.prompt-tools { display: flex; gap: 14px; font-size: 12px; white-space: nowrap; }
+.prompt-tools .undo { margin-left: auto; }
+.prompt-edit { display: flex; gap: 6px; }
+.prompt-edit input { flex: 1; min-width: 0; }
 .axis { display: flex; flex-direction: column; gap: 6px; }
 .axis-label {
   font-size: 11px;

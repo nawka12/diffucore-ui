@@ -424,13 +424,48 @@ bugs, just how the model responds):
   sentences. A one-line prompt gives weak guidance and drifty results, most of
   all in img2img and inpaint, where the prompt has to carry more of the image.
 
-- **Enhance** (next to the Prompt label) keeps your prompt exactly as typed and
-  adds two or three descriptive sentences after it, so tags like `@artist` or a
-  character name can't be lost. Anima's own text encoder is too small to write
-  them well, so Enhance runs a separate model set in **Settings > Prompt
-  enhance**: by default Krea 2's `qwen3vl_4b_bf16.safetensors` (Comfy-Org),
-  any Qwen3 or Qwen3-VL file works. About 9 s on an RTX 2060. The **INT8**
-  option there runs it in 4.4 GB of VRAM instead of 7.7 GB, for 8 GB cards.
+- **+ Tags** and **+ Sentences** (under the prompt) add to your prompt and keep what
+  you typed; **Tags → Sentences** replaces it. The same button again gives another
+  variation, another one builds on the result (**+ Tags**, then **Tags → Sentences**
+  works well), and **Undo** goes back a step. Tags suit one character;
+  with two or more, sentences can say whose hair is purple.
+  - Characters named by their Danbooru tag are looked up in a table of 34,000, so
+    their hair, eyes, ears, tail, horns and skin come out right. Hair and eye tags
+    you type yourself win over the table, and it says nothing about clothes.
+  - **+ Tags** adds up to 15 real Danbooru tags (plus the character's looks),
+    suggested by [TIPO v2.1](https://huggingface.co/KBlueLeaf/TIPO-v2.1-1B-A200M).
+    The first click downloads it (2 GB, Kohaku License 1.0: commercial use above
+    $25,000 revenue needs the author's permission after three months). It runs on
+    the CPU, so it takes no VRAM: a few seconds a click, longer for the first.
+  - **+ Sentences** adds two or three descriptive sentences. Anima's own text
+    encoder is too small to write them well, so this runs the model set in
+    **Settings > Prompt enhance**: by default Krea 2's
+    `qwen3vl_4b_bf16.safetensors` (Comfy-Org), any Qwen3, Qwen3-VL or Qwen3.5-9B file
+    works. About 9 s on an RTX 2060. The **INT8** option there runs it in 4.4 GB of
+    VRAM instead of 7.7 GB, for 8 GB cards.
+  - **Tags → Sentences** says your whole prompt in plain English and adds next to
+    nothing: names with their series, looks, clothes, pose, camera. Quality, year,
+    safety and `@artist` tags have no words in a sentence, so they stay in front as
+    typed, and LoRA tags stay too; weights like `(smile:1.3)` are lost. The result is
+    checked against your tags, and the model gets one more try at what it left out.
+    It runs the same model as **+ Sentences** (Qwen3-VL-4B, Qwen3-4B or Qwen3.5-9B;
+    Anima's own 0.6B can't do it).
+  - **Change** does what you tell it to the prompt that is there: `change her clothes to
+    a maid outfit`, `replace the cat with a dog`, `change to frieren`. Only the tags and
+    sentences that have to change do; weights, `@artist` and LoRA tags stay as typed. A
+    message says what changed, **Undo** takes it back, and Enter again gives another try
+    at the same request. A character swap also swaps the series, `1girl`/`1boy` and any
+    hair and eye tags, and leaves clothes, pose and place alone. On a prompt of tags it
+    comes from the character table, so it is instant and needs no model. Anything else
+    takes about 5 s on an RTX 2060 with the model from **Settings > Prompt enhance**;
+    Qwen3.5-9B follows requests better than Qwen3-VL-4B. Krea 2 has it too, with its
+    own encoder.
+  - Qwen3.5-9B misreads sloppy prompts a little less often than Qwen3-VL-4B (1 of 20
+    against 3 of 20 in our test) at the same speed. Use an INT8 file: 9.8 GB on disk,
+    8.6 GB of VRAM. The
+    [uncensored one](https://huggingface.co/mdevoz/qwen3.5_9b_ultra_uncensored_heretic_int8_convrot)
+    also writes explicit prompts, which the official model mostly refuses; its
+    uploader states no license.
 
 - **Experimental: Qwen3.5 text encoder.** Anima ships with a Qwen3-0.6B semantic
   encoder, but the newer `cosmos-qwen3.5` hybrid (Mamba2-SSM + gated-attention)
@@ -1054,11 +1089,11 @@ Things worth knowing:
   Turbo-speed images from Raw (and lets Raw-trained LoRAs run at 8 steps).
 - img2img, inpaint, the detailer and the upscaler work as for Anima. TeaCache
   is not available for Krea 2.
-- **Enhance** (next to the Prompt label) rewrites a short prompt or a tag list
+- **Enhance** (under the prompt) rewrites a short prompt or a tag list
   into the detailed description Krea 2 reads best, using Krea 2's own text
   encoder (Qwen3-VL-4B-Instruct) as a chat model, so nothing extra to
   download. `<lora:…>` tags are kept, each click gives a new variation, and
-  **Undo enhance** restores your prompt. It queues like a generation (ahead of
+  **Undo** restores your prompt. It queues like a generation (ahead of
   waiting images) and takes about 25 s on an RTX 2060, where it briefly moves
   the GPU-resident DiT blocks to RAM to make room for the 8 GB model (the
   **INT8** option in Settings > Prompt enhance needs 4.4 GB instead).

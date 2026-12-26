@@ -13,6 +13,11 @@ This product bundles the following third-party software:
     Alpine.js, Copyright (c) 2019 Caleb Porzio and contributors.
     Licensed under the MIT License.
 
+  - backend/character_looks.csv
+    Derived from noob-wiki (https://huggingface.co/datasets/Laxhar/noob-wiki),
+    licensed under the Apache License 2.0, and from tag statistics published by
+    Danbooru (https://danbooru.donmai.us).
+
   - backend/danbooru_tags.csv
     Derived from the tag list of a1111-sd-webui-tagcomplete, Copyright (c) 2022
     Dominik Reh. Licensed under the MIT License.

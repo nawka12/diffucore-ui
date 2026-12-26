@@ -53,8 +53,9 @@ family from the file, so there is no mode to switch.
   seed, text encoder or SLG scale and blocks.
 - **Prompt X-ray** (Anima): see which part of a finished image each tag drew, and
   which tags did little.
-- **Prompt enhance** (Krea 2, Anima): a vision-language model expands a short
-  prompt into a detailed one.
+- **Prompt enhance** (Krea 2, Anima): a language model expands a short prompt into
+  a detailed one. On Anima it can add Danbooru tags or sentences, or turn a tag
+  prompt into sentences. Or tell it what to change: "replace the cat with a dog".
 
 **Speed and VRAM**
 

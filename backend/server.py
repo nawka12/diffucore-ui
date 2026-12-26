@@ -53,6 +53,7 @@ import metadata as md
 import model_arch
 from model_hash import clean_model_name
 import gallery_search
+import tag_suggest
 import tagger as tagger_mod
 from auth import (
     AuthGate, COOKIE_NAME, load_or_create_token, origin_ok, read_login_token,
@@ -590,6 +591,8 @@ class ParseTextPayload(BaseModel):
 
 class EnhancePromptPayload(BaseModel):
     prompt: str = ""
+    style: Literal["sentences", "tags", "rewrite", "edit"] = "sentences"   # Krea 2: "edit" or its own rewrite
+    request: str = Field("", max_length=500)                               # what "edit" changes
 
 
 class XrayPayload(BaseModel):
@@ -2252,21 +2255,26 @@ async def api_calibrate_oss(p: CalibratePayload):
 
 @app.post("/api/enhance_prompt")
 async def api_enhance_prompt(p: EnhancePromptPayload):
-    """Rewrite the prompt (Krea 2: its own text encoder; Anima: the Settings
-    enhancer model). Runs ahead of queued generations (behind a load):
+    """Rewrite the prompt (Krea 2: its own text encoder; Anima: sentences after or
+    instead of it from the Settings enhancer model, or tags from TIPO), or change what
+    ``request`` says. Runs ahead of queued generations (behind a load):
     someone is waiting on it to edit."""
     if ENGINE.loaded_family not in ("krea2", "anima"):
         raise HTTPException(status_code=400, detail="Prompt enhance needs a loaded Krea 2 or Anima model")
     if not p.prompt.strip():
         raise HTTPException(status_code=400, detail="Write a prompt to enhance first")
+    if p.style == "edit" and not p.request.strip():
+        raise HTTPException(status_code=400, detail="Say what to change")
     def run(job: Job) -> dict:
         on_progress, _ = _make_callbacks(job)
         return {"prompt": ENGINE.enhance_prompt(
             p.prompt, progress_callback=on_progress,
-            enhancer_model=SETTINGS["enhancer_model"], int8=SETTINGS["enhancer_int8"])}
+            enhancer_model=SETTINGS["enhancer_model"], int8=SETTINGS["enhancer_int8"],
+            style=p.style, request=p.request)}
     job = Job("enhance", "enhance prompt", run, priority=5)
     _enqueue(job)
-    return {"job": job.id}
+    return {"job": job.id,
+            "downloading": p.style == "tags" and ENGINE.loaded_family == "anima" and not tag_suggest.downloaded()}
 
 
 @app.post("/api/xray")
