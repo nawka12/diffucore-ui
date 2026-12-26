@@ -6,10 +6,10 @@
 ![python](https://img.shields.io/badge/python-3.10--3.13-blue)
 ![license](https://img.shields.io/badge/license-Apache--2.0-green)
 
-![The Generate workspace: model bar with per-load speed flags on top, prompt and sampler controls on the left, the result on the right](docs/images/generate-workspace.png)
+![The Generate page: prompt and prompt tools on the left, the result with its timeline and earlier runs in the middle, sampling and guidance settings on the right](docs/images/generate-page.png)
 
-<sub>Anima on an RTX 2060 12 GB: 1024×1536, 32 steps, 36.0 s with the fp16, int8
-and fused-glue speed flags on. The tabs after Metadata come from optional
+<sub>Anima on an RTX 2060 12 GB: 1024×1536, 32 steps, 37.1 s with SLG and the fp16,
+int8 and fused-glue speed flags on. The pages below Metadata come from optional
 extensions.</sub>
 
 Diffucore UI runs SD 1.5, SDXL, Anima, FLUX, Krea 2, MOSS-Image and Z-Image
@@ -45,6 +45,12 @@ family from the file, so there is no mode to switch.
 - 35+ samplers and a stack of schedulers (Euler, DPM++, UniPC, ER-SDE, Karras,
   flow and more).
 - Live preview of the image forming at every step.
+- **Timeline** (Anima, MOSS-Image): the run drawn as a noise curve, with the steps
+  CFG and SLG act on. Drag a window to change it.
+- **Runs and Compare**: results are listed by what you changed. Restore a run's
+  settings, or compare two results in a split view.
+- **Reference image** (Anima): copy a character, outfit or logo from one image,
+  without a LoRA.
 - **Detailer**: finds faces and hands with a YOLO model and re-inpaints each one
   at full resolution, ADetailer style.
 - **Tiled upscaler**: 2× or 4× through overlapping low-denoise img2img tiles,
