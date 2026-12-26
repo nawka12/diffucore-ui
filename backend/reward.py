@@ -1,10 +1,10 @@
 """WD-tagger reward for the ``cogent3_reward`` samplers.
 
-The prompt's own danbooru tags are the target: an image scores the mean log
-probability the WD tagger gives them. Optionally the negative prompt's tags count
-against it: each adds log(1 - p), so one clearly present item outweighs the prompt
-tags. The tagger is the one ``tagger.py`` loads (lazy, fp16, resident); only the tag
-table and a GPU preprocess live here.
+The prompt's own danbooru tags are the target, those its sentences mention included:
+an image scores the mean log probability the WD tagger gives them. Optionally the
+negative prompt's tags count against it: each adds log(1 - p), so one clearly present
+item outweighs the prompt tags. The tagger is the one ``tagger.py`` loads (lazy, fp16,
+resident); only the tag table and a GPU preprocess live here.
 """
 
 from __future__ import annotations
@@ -16,6 +16,8 @@ import torch
 import torch.nn.functional as F
 
 import tagger as tagger_mod
+from danbooru_tags import sentences, tags_in
+from diffucore.conditioning.emphasis import parse_emphasis
 
 # Fewer matched tags than this and the prompt gives the reward nothing to measure.
 MIN_TAGS = 3
@@ -34,15 +36,17 @@ _COUNT = re.compile(r"^(\d+\+?(girl|boy|other)s?|solo|multiple_(girls|boys|other
 def prompt_tags(prompt: str, vocab: Dict[str, int]) -> List[str]:
     """The prompt's tags that are in ``vocab`` (the tagger's general/character names), in
     prompt order, without repeats. Quality, score, year and rating tokens, ``@artist``
-    and weights/brackets are dropped; escaped parens (``bow \\(weapon\\)``) are kept."""
+    and weights/brackets are dropped; a tag's own parens are kept, escaped or not
+    (``bow (weapon)``, ``bow \\(weapon\\)``)."""
     out: List[str] = []
     for raw in re.split(r"[,\n]", prompt):
         t = raw.strip().lower()
         if not t or t.startswith("@"):
             continue
-        t = re.sub(r":[\d.]+\)?$", "", t)
-        t = re.sub(r"(?<!\\)[()\[\]{}]", "", t).replace("\\(", "(").replace("\\)", ")")
-        t = t.strip().rstrip(".").strip()
+        t = re.sub(r":[\d.]+\)?$", "", t).replace("\\(", "(").replace("\\)", ")").rstrip(". ")
+        # "((fern (sousou no frieren)))": brackets come off the outside until it is a tag.
+        while t.replace(" ", "_") not in vocab and (t[:1] in tuple("([{") or t[-1:] in tuple(")]}")):
+            t = (t[1:] if t[0] in "([{" else t[:-1]).strip()
         if not t or _QUALITY.match(t):
             continue
         t = t.replace(" ", "_")
@@ -87,7 +91,11 @@ def reward_fn_for(prompt: str, negative: str = "") -> Optional[Callable[[torch.T
     if not tagger_mod.timm_available():
         return None
     vocab = _vocab()
-    tags = prompt_tags(prompt, vocab)
+    # Not for the negative prompt: "a girl with bad hands" would count against any girl.
+    prose = sentences(parse_emphasis(prompt)[0])
+    if prose:   # "smile, library. She reads": library is a tag
+        prompt = re.sub(r"(?<=[.!?])\s+", "\n", prompt)
+    tags = list(dict.fromkeys(prompt_tags(prompt, vocab) + [t for s in prose for t in tags_in(s, vocab)]))
     if not has_enough_tags(tags):
         return None
     avoid = [t for t in prompt_tags(negative, vocab) if t not in tags]

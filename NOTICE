@@ -13,5 +13,9 @@ This product bundles the following third-party software:
     Alpine.js, Copyright (c) 2019 Caleb Porzio and contributors.
     Licensed under the MIT License.
 
+  - backend/danbooru_tags.csv
+    Derived from the tag list of a1111-sd-webui-tagcomplete, Copyright (c) 2022
+    Dominik Reh. Licensed under the MIT License.
+
 Google Fonts (Fraunces, Inter, JetBrains Mono) are loaded at runtime from
 Google's CDN and are not bundled with this product.

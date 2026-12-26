@@ -726,8 +726,9 @@ bugs, just how the model responds):
   (σ ≥ 0.90), each from the same noise with its own random stream. At σ 0.90 each
   one is scored by the WD tagger on a cheap half-res lookahead, using your
   prompt's own danbooru tags (mean log probability), and the best one is finished
-  at full res. Needs at least 3 non-count tags in the prompt (`1girl`, `solo`
-  don't count), else it is plain `cogent3`. Costs about 1.5x a plain run; the
+  at full res. Sentences count too: "sits by a window with long red hair" gives it
+  `sitting`, `window`, `long hair` and `red hair`. Needs at least 3 non-count tags
+  in the prompt (`1girl`, `solo` don't count), else it is plain `cogent3`. Costs about 1.5x a plain run; the
   Metadata and info line say which particle won. Not with
   "EWMA forecasting"; img2img and inpaint run plain `cogent3`.
 

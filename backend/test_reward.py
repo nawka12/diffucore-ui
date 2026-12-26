@@ -39,8 +39,12 @@ def test_drops_artist_tags_and_unknown_words():
     ("[smile], {indoors}, ((window))", ["smile", "indoors", "window"]),
     ("bow \\(weapon\\), (holding:1.1)", ["bow_(weapon)", "holding"]),
     ("(bow \\(weapon\\):1.3)", ["bow_(weapon)"]),
+    ("bow (weapon), (bow_(weapon):1.3)", ["bow_(weapon)"]),
+    ("((bow (weapon))), smile", ["bow_(weapon)", "smile"]),
+    ("(smile, bow (weapon):1.2)", ["smile", "bow_(weapon)"]),
+    ("((bow \\(weapon\\), smile))", ["bow_(weapon)", "smile"]),
 ])
-def test_strips_weights_and_brackets_but_keeps_escaped_parens(prompt, want):
+def test_strips_weights_and_brackets_but_keeps_a_tags_own_parens(prompt, want):
     assert _tags(prompt) == want
 
 
@@ -150,6 +154,17 @@ def test_negative_tags_subtract_the_floored_log_of_their_absence(monkeypatch):
     log = lambda v: torch.log(torch.tensor(v)).item()
     assert got[0].item() == pytest.approx(base[0].item() + log(0.25) + log(0.5))
     assert got[1].item() == pytest.approx(base[1].item() + log(0.01) + log(0.5))
+
+
+def test_tags_inside_sentences_count_but_not_in_the_negative(monkeypatch):
+    monkeypatch.setattr(rw.tagger_mod, "timm_available", lambda: True)
+    monkeypatch.setattr(rw, "_vocab", lambda: _VOCAB)
+    monkeypatch.setattr(rw.tagger_mod.TAGGER, "load", lambda: torch.nn.Linear(1, 1))
+    fn = rw.reward_fn_for("best quality, @artist. Hatsune Miku lies by a (window:1.2), her long blonde hair on a white shirt.",
+                          "blurry, a girl who wears a red dress and holds a book")
+    assert fn.tags == ["hatsune_miku", "lying", "window", "long_hair", "blonde_hair", "white_shirt"]
+    assert fn.avoid == []
+    assert rw.reward_fn_for("1girl, smile, window. She has long hair.").tags == ["1girl", "smile", "window", "long_hair"]
 
 
 def test_too_few_tags_returns_none_without_loading_the_tagger(monkeypatch):
