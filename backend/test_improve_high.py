@@ -221,6 +221,7 @@ def test_install_skips_pip_by_default_and_notes_requirements(monkeypatch, tmp_pa
 def test_share_url_file_is_chmod_600_and_contains_url(monkeypatch, tmp_path):
     import share
     monkeypatch.setattr(share, "_BIN_DIR", tmp_path)
+    monkeypatch.setattr(share, "_SHARE_URL_FILE", tmp_path / "share_url.txt")
     f = share._write_share_url_file("https://abc.trycloudflare.com?token=secret")
     assert f is not None and f.is_file()
     assert f.read_text().strip() == "https://abc.trycloudflare.com?token=secret"
@@ -231,6 +232,7 @@ def test_share_url_file_is_chmod_600_and_contains_url(monkeypatch, tmp_path):
 def test_share_warning_omits_url_when_file_written(monkeypatch, tmp_path, capsys):
     import share
     monkeypatch.setattr(share, "_BIN_DIR", tmp_path)
+    monkeypatch.setattr(share, "_SHARE_URL_FILE", tmp_path / "share_url.txt")
     share._print_share_warning("https://abc.trycloudflare.com", "?token=secret")
     out = capsys.readouterr().out
     assert "share_url.txt" in out
