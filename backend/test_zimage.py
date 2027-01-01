@@ -175,9 +175,10 @@ def test_load_zimage_builds_the_policy_and_labels_the_model(monkeypatch, tmp_pat
     _fake_files(monkeypatch, tmp_path)
     seen = {}
 
-    def fake_load(dit, te, vae, variant=None, policy=None):
+    def fake_load(dit, te, vae, variant=None, policy=None, keep=None):
         seen.update(dit=dit, te=te, vae=vae, variant=variant, policy=policy)
-        return SimpleNamespace(spec=SimpleNamespace(architecture="z_image", variant="turbo"), backbone=None)
+        return SimpleNamespace(spec=SimpleNamespace(architecture="z_image", variant="turbo"), backbone=None,
+                               text_encoder=None, text_encoder_2=None, tokenizer=None, vae=None)
 
     monkeypatch.setattr(engine_mod, "load_zimage_checkpoint", fake_load)
     eng = Engine(device="cpu")

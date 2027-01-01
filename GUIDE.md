@@ -342,7 +342,8 @@ public.
    FLUX.1 only.
 3. Click **Load**. The status bar shows the model and its VRAM usage. Loading a
    large model (e.g. Anima's multi-GB files) prints per-stage progress to the
-   server terminal, so a slow load is distinguishable from a stuck one.
+   server terminal, so a slow load is distinguishable from a stuck one. With a
+   split model, changing one file and clicking **Load** again reads only that file.
 
 ### Generate
 
@@ -409,6 +410,22 @@ tag. The other families read it as plain text.
 > resolution. The first generation pays a one-time GPU warmup (CUDA kernel
 > loading + cuDNN autotune) that later images reuse, so subsequent images at the
 > same size are noticeably faster. This is expected, not a stall.
+
+**Generating again with the same seed and settings only redoes what you changed.**
+The info line lists what was `reused`:
+
+| You changed | What runs again |
+| --- | --- |
+| VAE (split models, txt2img) | the decode |
+| Upscaler settings | the upscaler and the detailers after it |
+| Detailer settings | the detailers |
+| One stacked detailer's model or prompt | that detailer and the ones after it |
+
+The image is identical to a full run. Two cases still sample again after a VAE
+change: img2img, inpaint, Edit and runs with a reference image, because the VAE also
+reads their input, and a `_reward` sampler when the new VAE makes it pick another
+candidate (5 of 24 changes in a test). Seed -1 always makes a new image. The last
+images are kept in RAM, up to 512 MB.
 
 ### Working with Anima
 
@@ -1360,10 +1377,12 @@ fresh, as before.
 
 In txt2img mode, enable **X/Y/Z sweep** to compare a grid of settings. Each axis
 picks a parameter (Sampler, Scheduler, Steps, CFG, Seed, Prompt S/R,
-Checkpoint); Sampler, Scheduler and Checkpoint axes get a multi-select dropdown,
-the others take a comma-separated list. Prompt S/R replaces the list's first
-entry, wherever it appears in the prompt, with each entry in turn. A Checkpoint
-axis reloads the model you had loaded when the sweep ends. On Anima and MOSS-Image,
+Checkpoint, Text Encoder, VAE); Sampler, Scheduler and the file axes get a
+multi-select dropdown, the others take a comma-separated list. Prompt S/R replaces
+the list's first entry, wherever it appears in the prompt, with each entry in turn.
+A file axis reloads the model you had loaded when the sweep ends. A VAE axis samples
+each image once and only decodes it again per VAE (2.4 s instead of 16 s a cell in a
+test), and a Checkpoint axis loads each file once, on X, Y or Z alike. On Anima and MOSS-Image,
 an SLG Scale axis compares Skip Layer Guidance strengths, `0` being off (for
 example `0, 1.5` for off vs on), and an SLG Blocks axis compares which blocks are
 skipped: commas separate cells and `+` joins blocks within one, so `10, 14, 14+24`

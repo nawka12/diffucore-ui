@@ -26,7 +26,7 @@ from collections import deque
 from datetime import date
 from functools import partial
 from pathlib import Path
-from typing import Callable, List, Literal, Optional
+from typing import Callable, List, Literal, NamedTuple, Optional
 
 import uvicorn
 from fastapi import FastAPI, UploadFile, File, Query, Request, HTTPException
@@ -40,7 +40,7 @@ from engine import (ENGINE, SAMPLERS_SD, SAMPLERS_ANIMA, SAMPLERS_FLUX, SAMPLERS
                     SAMPLERS_ZIMAGE,
                     SCHEDULERS_SD, SCHEDULERS_ANIMA, SCHEDULERS_FLUX, SCHEDULERS_KREA2, SCHEDULERS_MOSS,
                     SCHEDULERS_ZIMAGE,
-                    SAMPLER_GROUPS, SCHEDULER_GROUPS, MOSS_UNCOND_SKIP, REWARD_SAMPLERS)
+                    SAMPLER_GROUPS, SCHEDULER_GROUPS, MOSS_UNCOND_SKIP, REWARD_SAMPLERS, T2ISample)
 from utils import (
     OUTPUTS_DIR, MODELS_DIR, CHECKPOINTS_DIR, DIFFUSION_DIR, VAE_DIR, TE_DIR,
     detector_path, model_name_ok,
@@ -669,11 +669,42 @@ def _save_output(image: Image.Image, gen_kwargs: dict,
 MAX_REFERENCE_IMAGES = 4
 
 
-# ── base-image cache ────────────────────────────────────────────────
-# The upscaler and detailer don't change the base image, so re-running with only
-# those re-tuned reuses the last base. One slot, touched only by the worker
-# thread, so no lock.
-_BASE_CACHE: "dict[str, tuple[Image.Image, str, str, str]]" = {}   # image, info, reward note, rsi note
+# ── result cache ────────────────────────────────────────────────────
+# A re-run repeats only what its changes touch: the base image and each post pass
+# are entries of their own, and a VAE swap leaves a t2i latent valid. An LRU (oldest
+# first), so a whole batch can be re-run; touched only by the worker thread, so
+# no lock. Extensions that sample something the fingerprint can't see clear it.
+CACHE_MAX_BYTES = 512 * 2**20
+
+
+class _Cached(NamedTuple):
+    image: Image.Image
+    info: str
+    reward_note: str = ""
+    rsi_note: str = ""
+    vae: int = 0                          # the ENGINE.vae_epoch that decoded it
+    sample: "Optional[T2ISample]" = None  # its latent, when a VAE swap keeps it valid
+
+    def size_bytes(self) -> int:
+        tensors = [self.sample.latent, *self.sample.looks] if self.sample else []
+        return self.image.width * self.image.height * 4 + sum(t.nbytes for t in tensors)
+
+
+_BASE_CACHE: "dict[str, _Cached]" = {}
+
+
+def _cache_get(key: str) -> Optional[_Cached]:
+    hit = _BASE_CACHE.pop(key, None)
+    if hit is not None:
+        _BASE_CACHE[key] = hit            # most recently used
+    return hit
+
+
+def _cache_put(key: str, entry: _Cached) -> None:
+    _BASE_CACHE.pop(key, None)
+    _BASE_CACHE[key] = entry
+    while sum(e.size_bytes() for e in _BASE_CACHE.values()) > CACHE_MAX_BYTES and len(_BASE_CACHE) > 1:
+        del _BASE_CACHE[next(iter(_BASE_CACHE))]
 
 
 def _fingerprint_value(v):
@@ -816,6 +847,20 @@ def _forecast_kwargs(p: ForecastFields) -> dict:
     return {}
 
 
+def _post_pass(name: str, run: Callable, image: Image.Image, loras: "list[tuple[str, float]]",
+               reused: List[str], **kwargs) -> "tuple[Image.Image, str]":
+    """``run(image, **kwargs)``, or its stored result when the same image already went
+    through the same pass; a stored one adds ``name`` to ``reused``."""
+    key = _base_fingerprint({**kwargs, "image": image, "vae": getattr(ENGINE, "vae_epoch", 0)}, name, loras)
+    hit = _cache_get(key)
+    if hit is not None:
+        reused.append(name)
+        return hit.image.copy(), hit.info
+    image, note = run(image, **kwargs)
+    _cache_put(key, _Cached(image.copy(), note))
+    return image, note
+
+
 def _run_generation(p: GeneratePayload, on_progress: Callable[[int, int], None],
                     on_preview: Optional[Callable] = None) -> dict:
     if not ENGINE.loaded_name:
@@ -919,16 +964,25 @@ def _run_generation(p: GeneratePayload, on_progress: Callable[[int, int], None],
                           **_reference_kwargs(p))
 
     t0 = time.perf_counter()
-    # Reuse the last base when only the post passes changed. Seed -1 asks for
-    # a new image, so it never reads the cache but still writes one under the
-    # resolved seed.
+    # Reuse an earlier base when only the post passes changed, or its latent when
+    # only the VAE did. Seed -1 asks for a new image, so it never reads the cache
+    # but still writes one under the resolved seed.
     fp = _base_fingerprint(gen_kwargs, p.mode, loras) if p.seed != -1 else None
-    cached = _BASE_CACHE.get(fp) if fp else None
+    cached = _cache_get(fp) if fp else None
+    vae = getattr(ENGINE, "vae_epoch", 0)
+    reused = ["base image"]
+    if cached is not None and cached.vae != vae:
+        redone = ENGINE.redecode(cached.sample) if cached.sample is not None else None
+        cached = cached._replace(image=redone[0], vae=vae) if redone else None
+        if cached is not None:
+            _cache_put(fp, cached)
+            reused = ["latent"]
     # Copies in and out: a post_generate extension may draw on its image.
     if cached is not None:
-        base, info, reward_note, rsi_note = cached
-        image, seed = base.copy(), int(p.seed)
+        image, info, seed = cached.image.copy(), cached.info, int(p.seed)
+        reward_note, rsi_note = cached.reward_note, cached.rsi_note
     else:
+        reused = []
         image, info = gen_fn(**gen_kwargs)
         seed = ENGINE.last_seed
         reward_note = getattr(ENGINE, "last_reward", "") if p.mode == "t2i" else ""
@@ -937,8 +991,8 @@ def _run_generation(p: GeneratePayload, on_progress: Callable[[int, int], None],
         if fp is None and seed >= 0:
             fp = _base_fingerprint({**gen_kwargs, "seed": seed}, p.mode, loras)
         if fp is not None:
-            _BASE_CACHE.clear()
-            _BASE_CACHE[fp] = (image.copy(), info, reward_note, rsi_note)
+            _cache_put(fp, _Cached(image.copy(), info, reward_note, rsi_note, vae,
+                                   getattr(ENGINE, "last_sample", None)))
     if reward_note:
         gen_kwargs["reward"] = reward_note
     if rsi_note:
@@ -949,8 +1003,8 @@ def _run_generation(p: GeneratePayload, on_progress: Callable[[int, int], None],
     upscaled = False
     if p.upscale_enabled and float(p.upscale_scale) > 1.0:
         try:
-            image, unote = ENGINE.upscale(
-                image,
+            image, unote = _post_pass(
+                "upscale", ENGINE.upscale, image, loras, reused,
                 scale=float(p.upscale_scale), tile=int(p.upscale_tile),
                 overlap=int(p.upscale_overlap), denoise=float(p.upscale_denoise),
                 base_upscaler=p.upscale_base,
@@ -989,8 +1043,8 @@ def _run_generation(p: GeneratePayload, on_progress: Callable[[int, int], None],
         detail_tc = float(p.teacache) if p.detail_teacache else 0.0
         for dm in active:
             try:
-                image, dnote = ENGINE.detail(
-                    image,
+                image, dnote = _post_pass(
+                    dm.model, ENGINE.detail, image, loras, reused,
                     detector_path=str(detector_path(dm.model)),
                     prompt=dm.prompt.strip() or clean_prompt,
                     negative_prompt=p.detail_neg.strip() or clean_neg,
@@ -1059,7 +1113,8 @@ def _run_generation(p: GeneratePayload, on_progress: Callable[[int, int], None],
         "path": rel.as_posix(),
         "nsfw_prompt": md.prompt_is_nsfw(clean_prompt),
         "prompt_rating": md.prompt_rating(clean_prompt),
-        "info": f"{lora_info}{info}  |  inference: {elapsed:.2f}s{upscale_info}{detail_info}  |  saved to {rel}",
+        "info": (f"{lora_info}{info}  |  inference: {elapsed:.2f}s{upscale_info}{detail_info}"
+                 + (f"  |  reused: {', '.join(reused)}" if reused else "") + f"  |  saved to {rel}"),
         "seed": seed,
     }
 
@@ -1071,6 +1126,8 @@ def _run_xyz(p: XYZPayload, on_progress: Callable[..., None],
     axis_types = (p.x_type, p.y_type, p.z_type)
     if "Text Encoder" in axis_types and ENGINE.loaded_family not in ("anima", "krea2"):
         raise RuntimeError("The Text Encoder axis needs an Anima or Krea 2 model")
+    if "VAE" in axis_types and ENGINE.loaded_family in ("sd15", "sdxl"):
+        raise RuntimeError("The VAE axis needs a model with its own VAE file")
     slg_family = ENGINE.loaded_family in ("anima", "moss_image")
     for name in ("SLG Scale", "SLG Blocks"):
         if name in axis_types and not slg_family:
@@ -1105,9 +1162,8 @@ def _run_xyz(p: XYZPayload, on_progress: Callable[..., None],
         return {**kw, **_settings_knobs(kw["sampler"], kw["scheduler"], p.teacache), **skip,
                 **_forecast_kwargs(p), **_reward_kwargs(p, kw["sampler"])}
 
-    # A Checkpoint or Text Encoder axis leaves the last swept files loaded;
-    # reload the user's.
-    swaps_model = "Checkpoint" in axis_types or "Text Encoder" in axis_types
+    # These axes leave the last swept files loaded; reload the user's.
+    swaps_model = bool({"Checkpoint", "Text Encoder", "VAE"} & set(axis_types))
     try:
         grids, info = generate_xyz_grid(
             base_kwargs,
@@ -1117,19 +1173,6 @@ def _run_xyz(p: XYZPayload, on_progress: Callable[..., None],
             save_callback=partial(_save_output, blur_check=p.blur_check),
             cell_knobs=cell_kwargs,
         )
-        # generate_xyz_grid mutated base_kwargs in place (prompt cleaned, seed
-        # resolved), so it now carries the grid's metadata params.
-        grid_kwargs = cell_kwargs(base_kwargs)
-        urls = []
-        for grid in grids:
-            out = _save_output(grid, grid_kwargs, blur_check=p.blur_check)
-            urls.append(_output_url(out))
-        return {
-            "grids": urls, "info": info,
-            "path": out.relative_to(OUTPUTS_DIR).as_posix(),
-            "nsfw_prompt": md.prompt_is_nsfw(p.prompt),
-            "prompt_rating": md.prompt_rating(p.prompt),
-        }
     finally:
         if swaps_model and LAST_LOAD_FORM:
             try:
@@ -1137,6 +1180,21 @@ def _run_xyz(p: XYZPayload, on_progress: Callable[..., None],
             except Exception:  # noqa: BLE001  keep the grid result; report real state
                 pass
             _push({"type": "status", **_state_payload()})
+
+    # Saved after the reload, so a grid records the form's files, not the last swept ones.
+    # generate_xyz_grid mutated base_kwargs in place (prompt cleaned, seed
+    # resolved), so it now carries the grid's metadata params.
+    grid_kwargs = cell_kwargs(base_kwargs)
+    urls = []
+    for grid in grids:
+        out = _save_output(grid, grid_kwargs, blur_check=p.blur_check)
+        urls.append(_output_url(out))
+    return {
+        "grids": urls, "info": info,
+        "path": out.relative_to(OUTPUTS_DIR).as_posix(),
+        "nsfw_prompt": md.prompt_is_nsfw(p.prompt),
+        "prompt_rating": md.prompt_rating(p.prompt),
+    }
 
 
 def _run_calibrate(p: CalibratePayload, on_progress: Callable[[int, int], None]) -> dict:
@@ -1462,8 +1520,9 @@ EXTENSIONS = ExtensionLoader(
 )
 
 
-# Job kinds that set their own prompt-tag LoRAs, or never sample.
-_KEEPS_TAG_LORAS = {"generate", "xyz", "tag", "enhance", "xray"}
+# Job kinds that set their own prompt-tag LoRAs, or never sample. A load that only
+# swaps the VAE keeps the fused weights, so the next run doesn't fuse them again.
+_KEEPS_TAG_LORAS = {"generate", "xyz", "tag", "enhance", "xray", "load"}
 
 
 def _drop_tag_loras_for(job: Job) -> None:

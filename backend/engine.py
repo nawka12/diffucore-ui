@@ -13,7 +13,7 @@ import re
 import sys
 import time
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
@@ -59,8 +59,10 @@ from diffucore import (
     anima_calibrate_oss,
     anima_calibrate_teacache,
     anima_prompt_xray,
+    anima_reward_pick,
     apply_lora,
     clear_loras as clear_bundle_loras,
+    decode_latent,
     fa2_turing_available,
     fused_glue_available,
     int8_fast_available,
@@ -71,6 +73,7 @@ from diffucore import (
     load_krea2_checkpoint,
     load_moss_checkpoint,
     load_prompt_enhancer,
+    load_vae,
     load_zimage_checkpoint,
     ImageToImage,
     Inpaint,
@@ -391,6 +394,16 @@ class LoadedModel:
 
 
 
+@dataclass
+class T2ISample:
+    """What :meth:`Engine.redecode` needs to redo a t2i run's decode on another VAE."""
+    latent: torch.Tensor
+    # Reward samplers only: they read their particles through the VAE to pick one.
+    looks: list = field(default_factory=list)
+    pick: Optional[int] = None
+    reward_prompts: tuple = ()
+
+
 def _rsi_note(rsi: "dict | None") -> str:
     """Format a pipeline's RSI stats for the info line and PNG metadata."""
     if not rsi:
@@ -423,7 +436,9 @@ class Engine:
         self._last_reward: str = ""
         self._last_rsi: str = ""
         self._last_upscale_seed: int = -1
+        self._last_sample: Optional[T2ISample] = None
         self._weights_epoch: int = 0
+        self._vae_epoch: int = 0
         self._anima_defaults_applied: bool = False
         self._ckpt_cache: "OrderedDict[str, LoadedModel]" = OrderedDict()
 
@@ -470,6 +485,18 @@ class Engine:
         Not bumped by temp LoRAs, which bracket every tagged generation and
         would churn it; callers key the requested LoRA set separately."""
         return self._weights_epoch
+
+    @property
+    def vae_epoch(self) -> int:
+        """Counter bumped when only the VAE was swapped (``weights_epoch`` stays), for
+        result caches whose images were decoded by the old one."""
+        return self._vae_epoch
+
+    @property
+    def last_sample(self) -> Optional[T2ISample]:
+        """The last run's latent for :meth:`redecode`; None when the VAE fed its sampling
+        (img2img, inpaint, edit, a reference image)."""
+        return self._last_sample
 
     @property
     def last_seed(self) -> int:
@@ -664,6 +691,57 @@ class Engine:
             and lm.clip_name == clip_name
         )
 
+    def _keep_loaded(
+        self, label: str, vae_name: str, te_name: str, clip_name: Optional[str] = None, *,
+        variant: Optional[str] = None, offload: bool | str, vae_tile: bool, vae_fp16: bool,
+        compile: bool, cuda_graphs: bool = False, fp16_accumulation: bool, attention: str,
+        fused_glue: bool = False, int8: bool = False,
+    ) -> tuple[Optional[str], dict]:
+        """``(status, keep)``. ``status`` is set when the loaded split-file model already
+        is the requested one, or becomes it by loading only its VAE, which keeps the
+        fused LoRAs, the conditioning cache and ``weights_epoch``. Otherwise the caller
+        does a real load, and ``keep`` holds the parts it doesn't have to read again."""
+        lm = self._loaded
+        if lm is None or not self._settings_match(offload, self._vae_tile, compile, cuda_graphs, False, False,
+                                                  fp16_accumulation, attention, self._vae_fp16, fused_glue, int8):
+            return None, {}
+        same_dit = lm.name == label
+        same_te = self._components_match(lm.vae_name, te_name, clip_name)
+        same_vae = lm.vae_name == vae_name and self._vae_fp16 == vae_fp16
+        if not (same_dit and same_te and variant in (None, lm.variant)):
+            # A stashed DiT takes its text encoder and VAE along to the CPU.
+            if lm.name.split("(")[0] != label.split("(")[0] or (not same_dit and self._cacheable_for_stash()):
+                return None, {}
+            fields = [*(("backbone",) if same_dit else ()),
+                      *(("text_encoder", "text_encoder_2", "tokenizer") if same_te else ()),
+                      *(("vae",) if same_vae else ())]
+            clear_bundle_loras(lm.model)
+            return None, {f: getattr(lm.model, f) for f in ("spec", *fields)} if fields else {}
+        if same_vae and self._vae_tile == vae_tile:
+            return f"Model already loaded: {label}", {}
+        path = vae_path(vae_name)
+        if not path.exists():
+            raise FileNotFoundError(f"VAE file not found: {path}")
+        policy = replace(lm.model.policy, vae_tile=vae_tile)
+        status = f"Loaded {label}"
+        if not same_vae:
+            t0 = time.time()
+            policy.vae_dtype = self._vae_dtype(vae_fp16)
+            lm.model.vae = load_vae(str(path), lm.model.spec, policy)
+            self._vae_epoch += 1
+            status = f"Loaded VAE in {time.time() - t0:.1f}s  ({vae_name}; kept {label})"
+        lm.model.policy = policy
+        lm.vae_name, self._vae_fp16, self._vae_tile = vae_name, vae_fp16, vae_tile
+        self._reclaim_memory()
+        log.info("[load] %s", status)
+        return status, {}
+
+    @staticmethod
+    def _kept_note(keep: dict) -> str:
+        names = {"backbone": "DiT", "text_encoder": "TE", "vae": "VAE"}
+        kept = [name for field, name in names.items() if field in keep]
+        return f"  [kept: {', '.join(kept)}]" if kept else ""
+
     def _vae_dtype(self, vae_fp16: bool) -> torch.dtype:
         """DevicePolicy ``vae_dtype``. fp16 VAE is CUDA-only; overflow is handled
         by the pipelines' non-finite fp32 fallback."""
@@ -756,22 +834,35 @@ class Engine:
         flags = self._perf_flag_summary()
         return f"Loaded {model_name} ({family}) in {elapsed:.1f}s{flags}"
 
-    def reload_model(self, name: Optional[str] = None, te_name: Optional[str] = None) -> str:
-        """Swap the model file and/or (Anima, Krea 2) the text encoder for an
-        X/Y/Z sweep, keeping the current staging settings and the rest of the
-        split files. ``None`` keeps the current one. The loaders no-op when
-        nothing changed."""
+    def reload_model(self, name: Optional[str] = None, te_name: Optional[str] = None,
+                     vae_name: Optional[str] = None) -> str:
+        """Swap the model file, the text encoder (Anima, Krea 2) and/or the VAE
+        (split-file models) for an X/Y/Z sweep, keeping the current staging settings
+        and the rest of the split files. ``None`` keeps the current one. The loaders
+        no-op when nothing changed."""
         lm = self._loaded
-        if lm is None and (name is None or te_name is not None):
+        if lm is None and (name is None or te_name is not None or vae_name is not None):
             raise RuntimeError("No model loaded")
+        if vae_name is not None and lm.vae_name is None:
+            raise ValueError("The VAE axis needs a model with its own VAE file")
         if te_name is not None and lm.family not in (MODEL_FAMILY_ANIMA, MODEL_FAMILY_KREA2):
             raise ValueError("The Text Encoder axis needs an Anima or Krea 2 model")
+        vae = vae_name or (lm and lm.vae_name)
+        if name is None and lm.family in _FLUX_FAMILIES and "(" in lm.name:
+            return self.load_flux(
+                lm.name.split("(", 1)[1][:-1], vae, lm.te_name, lm.clip_name,
+                offload=self._offload, vae_tile=self._vae_tile,
+                compile=self._compile, cuda_graphs=self._cuda_graphs,
+                fp16_accumulation=self._fp16_accumulation,
+                attention=self._attention,
+                vae_fp16=self._vae_fp16,
+            )
         if name is None:
             # Split-file labels are "Anima(<dit>)" / "Krea2(<dit>)" / "MOSS(<dit>)" / "ZImage(<dit>)".
             name = lm.name.split("(", 1)[1][:-1] if "(" in lm.name else lm.name
         if lm and lm.family == MODEL_FAMILY_ANIMA:
             return self.load_anima(
-                name, lm.vae_name, te_name or lm.te_name,
+                name, vae, te_name or lm.te_name,
                 offload=self._offload, vae_tile=self._vae_tile,
                 compile=self._compile, cuda_graphs=self._cuda_graphs,
                 fp16_accumulation=self._fp16_accumulation,
@@ -783,7 +874,7 @@ class Engine:
         if lm and lm.family == MODEL_FAMILY_KREA2:
             # The variant is re-read from each DiT's filename.
             return self.load_krea2(
-                name, lm.vae_name, te_name or lm.te_name,
+                name, vae, te_name or lm.te_name,
                 offload=self._offload, vae_tile=self._vae_tile,
                 compile=self._compile,
                 fp16_accumulation=self._fp16_accumulation,
@@ -793,7 +884,7 @@ class Engine:
             )
         if lm and lm.family == MODEL_FAMILY_MOSS:
             return self.load_moss(
-                name, lm.vae_name, lm.te_name,
+                name, vae, lm.te_name,
                 offload=self._offload, vae_tile=self._vae_tile,
                 compile=self._compile,
                 fp16_accumulation=self._fp16_accumulation,
@@ -804,7 +895,7 @@ class Engine:
         if lm and lm.family == MODEL_FAMILY_ZIMAGE:
             # The variant is re-read from each DiT's filename.
             return self.load_zimage(
-                name, lm.vae_name, lm.te_name,
+                name, vae, lm.te_name,
                 offload=self._offload, vae_tile=self._vae_tile,
                 compile=self._compile,
                 fp16_accumulation=self._fp16_accumulation,
@@ -839,12 +930,12 @@ class Engine:
             cuda_graphs = False
             log.warning("compile disabled: incompatible with offload='stream' "
                          "(backbone is block-streamed to fit VRAM)")
-        if (self._loaded and self._loaded.name == label
-                and self._components_match(vae_name, te_name)
-                and self._settings_match(offload, vae_tile, compile,
-                                         cuda_graphs, False, False,
-                                         fp16_accumulation, attention, vae_fp16, fused_glue, int8)):
-            return f"Model already loaded: {label}"
+        status, keep = self._keep_loaded(label, vae_name, te_name, offload=offload, vae_tile=vae_tile,
+                                         vae_fp16=vae_fp16, compile=compile, cuda_graphs=cuda_graphs,
+                                         fp16_accumulation=fp16_accumulation, attention=attention,
+                                         fused_glue=fused_glue, int8=int8)
+        if status is not None:
+            return status
 
         # A cached entry for this DiT with a different VAE/TE is stale.
         cached = self._ckpt_cache.get(label)
@@ -852,9 +943,13 @@ class Engine:
             self._ckpt_cache.pop(label, None)
             try: del cached.model
             except Exception: pass  # noqa: BLE001
-        restored = self._try_cache_restore(label, offload, vae_tile,
-                                           compile, cuda_graphs, False, False,
-                                           fp16_accumulation, attention, vae_fp16, fused_glue, int8)
+        if "backbone" in keep:
+            self._unload()
+            restored = None
+        else:
+            restored = self._try_cache_restore(label, offload, vae_tile,
+                                               compile, cuda_graphs, False, False,
+                                               fp16_accumulation, attention, vae_fp16, fused_glue, int8)
         if restored is not None:
             self._offload = offload
             self._vae_tile = vae_tile
@@ -906,7 +1001,7 @@ class Engine:
                  dit_name, vae_name, te_name, offload, compile)
         t0 = time.time()
         model = load_anima_checkpoint(
-            str(dit_path), str(vae_file), str(te_file), policy=policy,
+            str(dit_path), str(vae_file), str(te_file), policy=policy, keep=keep,
         )
         elapsed = time.time() - t0
 
@@ -919,7 +1014,7 @@ class Engine:
             te_name=te_name,
         )
         self._attach_cond_cache()
-        flags = self._perf_flag_summary()
+        flags = self._perf_flag_summary() + self._kept_note(keep)
         return f"Loaded Anima in {elapsed:.1f}s{flags}  (DiT: {dit_name}, VAE: {vae_name}, TE: {te_name})"
 
     def load_flux(
@@ -941,12 +1036,11 @@ class Engine:
             cuda_graphs = False
             log.warning("compile disabled: incompatible with offload='stream' "
                          "(backbone is block-streamed to fit VRAM)")
-        if (self._loaded and self._loaded.name == label
-                and self._components_match(vae_name, te_name, clip_name)
-                and self._settings_match(offload, vae_tile, compile,
-                                         cuda_graphs, False, False,
-                                         fp16_accumulation, attention, vae_fp16)):
-            return f"Model already loaded: {label}"
+        status, keep = self._keep_loaded(label, vae_name, te_name, clip_name, offload=offload, vae_tile=vae_tile,
+                                         vae_fp16=vae_fp16, compile=compile, cuda_graphs=cuda_graphs,
+                                         fp16_accumulation=fp16_accumulation, attention=attention)
+        if status is not None:
+            return status
 
         self._unload()
         self._offload = offload
@@ -990,7 +1084,7 @@ class Engine:
             transformer_path=str(dit_path), vae_path=str(vae_file),
             t5_path=str(te_file), mistral_path=str(te_file),
             clip_path=str(clip_file) if clip_file else None,
-            policy=policy,
+            policy=policy, keep=keep,
         )
         elapsed = time.time() - t0
 
@@ -1000,7 +1094,7 @@ class Engine:
             vae_name=vae_name, te_name=te_name, clip_name=clip_name,
         )
         self._attach_cond_cache()
-        flags = self._perf_flag_summary()
+        flags = self._perf_flag_summary() + self._kept_note(keep)
         return f"Loaded {family} in {elapsed:.1f}s{flags}  (DiT: {dit_name}, VAE: {vae_name}, TE: {te_name})"
 
     def load_krea2(
@@ -1021,13 +1115,12 @@ class Engine:
             compile = False
             log.warning("compile disabled: incompatible with offload='stream' "
                          "(backbone is block-streamed to fit VRAM)")
-        if (self._loaded and self._loaded.name == label
-                and (variant is None or self._loaded.variant == variant)
-                and self._components_match(vae_name, te_name)
-                and self._settings_match(offload, vae_tile, compile,
-                                         False, False, False,
-                                         fp16_accumulation, attention, vae_fp16, False, int8)):
-            return f"Model already loaded: {label}"
+        status, keep = self._keep_loaded(label, vae_name, te_name, variant=variant, offload=offload,
+                                         vae_tile=vae_tile, vae_fp16=vae_fp16, compile=compile,
+                                         fp16_accumulation=fp16_accumulation, attention=attention,
+                                         int8=int8)
+        if status is not None:
+            return status
 
         # Two Krea 2 copies never fit side by side, so no checkpoint-cache stash.
         self._unload()
@@ -1066,7 +1159,7 @@ class Engine:
         t0 = time.time()
         model = load_krea2_checkpoint(
             str(dit_path), str(te_file), str(vae_file),
-            variant=variant, policy=policy,
+            variant=variant, policy=policy, keep=keep,
         )
         elapsed = time.time() - t0
 
@@ -1075,7 +1168,7 @@ class Engine:
             vae_name=vae_name, te_name=te_name, variant=model.spec.variant,
         )
         self._attach_cond_cache()
-        flags = self._perf_flag_summary()
+        flags = self._perf_flag_summary() + self._kept_note(keep)
         note = "  [offload switched to stream: the DiT doesn't fit in VRAM]" if forced_stream else ""
         return (f"Loaded Krea 2 {model.spec.variant} in {elapsed:.1f}s{flags}{note}  "
                 f"(DiT: {dit_name}, VAE: {vae_name}, TE: {te_name})")
@@ -1098,12 +1191,12 @@ class Engine:
             compile = False
             log.warning("compile disabled: incompatible with offload='stream' "
                          "(backbone is block-streamed to fit VRAM)")
-        if (self._loaded and self._loaded.name == label
-                and self._components_match(vae_name, te_name)
-                and self._settings_match(offload, vae_tile, compile,
-                                         False, False, False,
-                                         fp16_accumulation, attention, vae_fp16, False, int8)):
-            return f"Model already loaded: {label}"
+        status, keep = self._keep_loaded(label, vae_name, te_name, offload=offload, vae_tile=vae_tile,
+                                         vae_fp16=vae_fp16, compile=compile,
+                                         fp16_accumulation=fp16_accumulation, attention=attention,
+                                         int8=int8)
+        if status is not None:
+            return status
 
         self._unload()
         self._offload = offload
@@ -1138,7 +1231,7 @@ class Engine:
         log.info("[load] MOSS: DiT=%s VAE=%s TE=%s offload=%s", dit_name, vae_name, te_name, offload)
         t0 = time.time()
         model = load_moss_checkpoint(
-            str(dit_path), str(te_file), str(vae_file), policy=policy,
+            str(dit_path), str(te_file), str(vae_file), policy=policy, keep=keep,
         )
         elapsed = time.time() - t0
 
@@ -1147,7 +1240,7 @@ class Engine:
             vae_name=vae_name, te_name=te_name,
         )
         self._attach_cond_cache()
-        flags = self._perf_flag_summary()
+        flags = self._perf_flag_summary() + self._kept_note(keep)
         note = "  [offload switched to stream: the DiT doesn't fit in VRAM]" if forced_stream else ""
         return (f"Loaded MOSS-Image in {elapsed:.1f}s{flags}{note}  "
                 f"(DiT: {dit_name}, VAE: {vae_name}, TE: {te_name})")
@@ -1171,13 +1264,12 @@ class Engine:
             compile = False
             log.warning("compile disabled: incompatible with offload='stream' "
                          "(backbone is block-streamed to fit VRAM)")
-        if (self._loaded and self._loaded.name == label
-                and (variant is None or self._loaded.variant == variant)
-                and self._components_match(vae_name, te_name)
-                and self._settings_match(offload, vae_tile, compile,
-                                         False, False, False,
-                                         fp16_accumulation, attention, vae_fp16, False, int8)):
-            return f"Model already loaded: {label}"
+        status, keep = self._keep_loaded(label, vae_name, te_name, variant=variant, offload=offload,
+                                         vae_tile=vae_tile, vae_fp16=vae_fp16, compile=compile,
+                                         fp16_accumulation=fp16_accumulation, attention=attention,
+                                         int8=int8)
+        if status is not None:
+            return status
 
         self._unload()
         self._offload = offload
@@ -1214,7 +1306,7 @@ class Engine:
         t0 = time.time()
         model = load_zimage_checkpoint(
             str(dit_path), str(te_file), str(vae_file),
-            variant=variant, policy=policy,
+            variant=variant, policy=policy, keep=keep,
         )
         elapsed = time.time() - t0
 
@@ -1223,7 +1315,7 @@ class Engine:
             vae_name=vae_name, te_name=te_name, variant=model.spec.variant,
         )
         self._attach_cond_cache()
-        flags = self._perf_flag_summary()
+        flags = self._perf_flag_summary() + self._kept_note(keep)
         note = "  [offload switched to stream: the DiT doesn't fit in VRAM]" if forced_stream else ""
         return (f"Loaded Z-Image {model.spec.variant} in {elapsed:.1f}s{flags}{note}  "
                 f"(DiT: {dit_name}, VAE: {vae_name}, TE: {te_name})")
@@ -1867,7 +1959,9 @@ class Engine:
         kwargs.update(self._sigma_window_kwargs(cfg_sigmas=cfg_sigmas, slg_sigmas=slg_sigmas))
         self._last_reward = ""
         self._last_rsi = ""
-        reward_fn = (reward_fn_for(prompt, negative_prompt if reward_negative else "")
+        self._last_sample = None
+        reward_prompts = (prompt, negative_prompt if reward_negative else "")
+        reward_fn = (reward_fn_for(*reward_prompts)
                      if self._loaded.family == MODEL_FAMILY_ANIMA and sampler in REWARD_SAMPLERS else None)
         if reward_fn is not None:
             kwargs["reward_fn"] = reward_fn
@@ -1881,6 +1975,10 @@ class Engine:
         if reference_image is not None:
             info += f" | Reference: {reference_placement}"
         r = getattr(pipeline_info, "reward", None)
+        latent = getattr(pipeline_info, "latent", None)
+        if latent is not None:
+            self._last_sample = (T2ISample(latent, r.get("looks", []), r["pick"], reward_prompts) if r
+                                 else T2ISample(latent))
         if r:
             read = f"read={REWARD_FAST_READ_EVALS}, " if reward_fast_read else ""
             self._last_reward = f"k={r['k']}, {read}pick={r['pick']}, tags={', '.join(reward_fn.tags)}"
@@ -1892,6 +1990,19 @@ class Engine:
             self._last_rsi = _rsi_note(rsi)
             info += f" | RSI: {self._last_rsi}"
         return image, info
+
+    def redecode(self, sample: T2ISample) -> Optional[Tuple[Image.Image, str]]:
+        """``(image, decode mode)`` of an earlier t2i run on the VAE loaded now, without
+        sampling. None when its reward sampler would finish another particle on this
+        VAE, so only a new run gives the right image."""
+        model = self._loaded.model
+        try:
+            if sample.looks and (anima_reward_pick(model, sample.looks, reward_fn_for(*sample.reward_prompts))
+                                 != sample.pick):
+                return None
+            return decode_latent(model, sample.latent)
+        finally:
+            self._reclaim_memory()
 
     def generate_edit(
         self,
@@ -1917,6 +2028,7 @@ class Engine:
         if not reference_images:
             raise RuntimeError("Provide a reference image")
         seed = self._resolve_seed(seed)
+        self._last_sample = None
         gen = TextToImage(self._loaded.model)
         try:
             image, pipeline_info = gen(
@@ -2039,6 +2151,7 @@ class Engine:
         gen_kwargs.update(self._reference_kwargs(reference_image, reference_placement))
         gen_kwargs.update(self._sigma_window_kwargs(cfg_sigmas=cfg_sigmas, slg_sigmas=slg_sigmas))
         self._last_rsi = ""
+        self._last_sample = None
         try:
             image, pipeline_info = gen(**gen_kwargs)
         finally:
@@ -2162,6 +2275,7 @@ class Engine:
         gen_kwargs.update(self._reference_kwargs(reference_image, reference_placement))
         gen_kwargs.update(self._sigma_window_kwargs(cfg_sigmas=cfg_sigmas, slg_sigmas=slg_sigmas))
         self._last_rsi = ""
+        self._last_sample = None
         try:
             image, pipeline_info = gen(**gen_kwargs)
         finally:

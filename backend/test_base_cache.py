@@ -8,11 +8,12 @@ import base64
 import io
 
 import pytest
+import torch
 from fastapi.testclient import TestClient
 from PIL import Image
 from pydantic import ValidationError
 
-from engine import Engine
+from engine import Engine, T2ISample
 import server
 
 
@@ -153,10 +154,109 @@ def test_weights_change_invalidates(stub):
     assert stub.gen_calls == 2
 
 
-def test_cache_holds_one_entry(stub):
+def test_a_whole_batch_is_reused(stub):
+    """A batch is one job per seed; re-running it with a post pass keeps every base."""
+    for extra in ({}, dict(upscale_enabled=True)):
+        for seed in range(7, 11):
+            _run(prompt="a cat", seed=seed, **extra)
+    assert stub.gen_calls == 4
+
+
+def test_the_cache_drops_its_oldest_entries_over_the_byte_limit(stub, monkeypatch):
+    monkeypatch.setattr(server, "CACHE_MAX_BYTES", 2 * 64 * 64 * 4)
+    for prompt in ("a cat", "a dog", "a cat", "a bird"):   # the cat is used again before the bird
+        _run(prompt=prompt, seed=7)
+    assert stub.gen_calls == 3 and len(server._BASE_CACHE) == 2
     _run(prompt="a cat", seed=7)
+    assert stub.gen_calls == 3
     _run(prompt="a dog", seed=7)
-    assert len(server._BASE_CACHE) == 1
+    assert stub.gen_calls == 4
+
+
+# ── a VAE swap ──────────────────────────────────────────────────────
+
+def _swap_vae(stub, redecode):
+    stub.vae_epoch = getattr(stub, "vae_epoch", 0) + 1
+    stub.redecoded = []
+    stub.redecode = lambda sample: (stub.redecoded.append(sample), redecode)[1]
+
+
+def _sample():
+    return T2ISample(torch.zeros(1, 16, 8, 8))
+
+
+def test_a_vae_swap_decodes_the_same_latent(stub, monkeypatch):
+    stub.last_sample = sample = _sample()
+    _run(prompt="a cat", seed=7)
+    _swap_vae(stub, (Image.new("RGB", (64, 64), (0, 0, 99)), "untiled"))
+    saved = []
+    monkeypatch.setattr(server, "_save_output", lambda image, *a, **k: (saved.append(image), server.OUTPUTS_DIR / "stub.png")[1])
+    r = _run(prompt="a cat", seed=7)
+    assert stub.gen_calls == 1 and stub.redecoded == [sample]
+    assert saved[0].getpixel((0, 0)) == (0, 0, 99)
+    assert r["seed"] == 7 and "reused: latent" in r["info"]
+    r = _run(prompt="a cat", seed=7)            # the new decode is cached too
+    assert stub.redecoded == [sample] and "reused: base image" in r["info"]
+
+
+@pytest.mark.parametrize("sample", [None, _sample])
+def test_a_vae_swap_samples_again_when_the_latent_depends_on_the_vae(stub, sample):
+    """No stored latent (img2img, a reference), or a reward pick the new VAE changes."""
+    stub.last_sample = sample and sample()
+    _run(prompt="a cat", seed=7)
+    _swap_vae(stub, None)
+    r = _run(prompt="a cat", seed=7)
+    assert stub.gen_calls == 2 and "reused" not in r["info"]
+
+
+_CHAIN = dict(seed=5, upscale_enabled=True, detail_enabled=True,
+              detail_models=[{"model": "face.pt"}, {"model": "hand.pt"}])
+
+
+@pytest.mark.parametrize("change, ran, reused", [
+    (dict(), (0, 0), "base image, upscale, face.pt, hand.pt"),
+    (dict(detail_models=[{"model": "face.pt"}, {"model": "hand.pt", "prompt": "hands"}]), (0, 1),
+     "base image, upscale, face.pt"),
+    (dict(detail_models=[{"model": "face.pt"}]), (0, 0), "base image, upscale, face.pt"),
+    (dict(detail_strength=0.55), (0, 2), "base image, upscale"),
+    (dict(upscale_denoise=0.44), (1, 2), "base image"),
+    (dict(seed=6), (1, 2), None),
+])
+def test_a_re_run_starts_at_the_first_changed_pass(stub, change, ran, reused):
+    # Each pass draws its own mark, so a pass that got another image is told apart.
+    def mark(fn):
+        def run(image, **kw):
+            image, note = fn(image, **kw)
+            image.putpixel((stub.upscale_calls + stub.detail_calls, 0), (9, 9, 9))
+            return image, note
+        return run
+    stub.upscale, stub.detail = mark(stub.upscale), mark(stub.detail)
+    _run(**_CHAIN)
+    before = stub.upscale_calls, stub.detail_calls
+    out = _run(**_CHAIN | change)
+    assert (stub.upscale_calls - before[0], stub.detail_calls - before[1]) == ran
+    assert out["info"].partition("reused: ")[2].partition("  |")[0] == (reused or "")
+
+
+def test_a_failed_pass_runs_again(stub):
+    good = stub.upscale
+    def broken(image, **kw):
+        raise RuntimeError("out of memory")
+    stub.upscale = broken
+    assert "UPSCALE FAILED" in _run(upscale_enabled=True)["info"]
+    stub.upscale = good
+    assert "FAILED" not in _run(upscale_enabled=True)["info"] and stub.upscale_calls == 1
+
+
+@pytest.mark.parametrize("epoch", ["weights_epoch", "vae_epoch"])
+def test_a_post_pass_is_not_reused_on_another_model(stub, epoch):
+    image = stub._make((1, 2, 3))
+    for _ in range(2):
+        server._post_pass("upscale", stub.upscale, image, [], [], scale=2.0)
+    assert stub.upscale_calls == 1
+    setattr(stub, epoch, getattr(stub, epoch, 0) + 1)
+    server._post_pass("upscale", stub.upscale, image, [], [], scale=2.0)
+    assert stub.upscale_calls == 2
 
 
 def test_reuse_does_not_hand_out_the_cached_object(stub):
@@ -414,7 +514,7 @@ def test_untagged_run_drops_the_previous_tags(stub):
 
 @pytest.mark.parametrize("kind,drops", [
     ("generate", False), ("xyz", False), ("tag", False),
-    ("upscale", True), ("detail", True), ("calibrate", True), ("load", True),
+    ("load", False), ("upscale", True), ("detail", True), ("calibrate", True),
     ("ext:manual-detailer", True),
 ])
 def test_jobs_that_sample_plain_weights_drop_tag_loras(stub, kind, drops):

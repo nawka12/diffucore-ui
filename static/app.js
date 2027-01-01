@@ -607,7 +607,8 @@ document.addEventListener('alpine:init', () => {
       return this.mode === 't2i' && this.xyzSweep;
     },
     get axisTypes() {
-      return this.slgAvailable ? this.paramTypes : this.paramTypes.filter(t => !t.startsWith('SLG '));
+      return this.paramTypes.filter(t => (this.slgAvailable || !t.startsWith('SLG '))
+        && (t !== 'VAE' || this.modelType !== 'SD/SDXL'));
     },
     sweepsAxis(type) {
       return this.sweeping && Object.values(this.axes).some(a => a.type === type);
@@ -616,9 +617,9 @@ document.addEventListener('alpine:init', () => {
       return { 'SLG Scale': '0, 1.5', 'SLG Blocks': '10, 14, 14+24' }[axis.type] || 'comma separated';
     },
 
-    // Sampler / Scheduler / Checkpoint / Text Encoder axes are multi-selects;
+    // Sampler / Scheduler / Checkpoint / Text Encoder / VAE axes are multi-selects;
     // numeric axes keep a free-text comma list.
-    axisIsList(axis) { return ['Sampler', 'Scheduler', 'Checkpoint', 'Text Encoder'].includes(axis.type); },
+    axisIsList(axis) { return ['Sampler', 'Scheduler', 'Checkpoint', 'Text Encoder', 'VAE'].includes(axis.type); },
     axisOptions(axis) {
       if (axis.type === 'Scheduler') return this.schedulers;
       // Anima's, Krea 2's, MOSS-Image's and Z-Image's "checkpoint" is the DiT (VAE + TE stay
@@ -630,11 +631,11 @@ document.addEventListener('alpine:init', () => {
           return !a || ARCHES[a].family === this.modelType;
         });
       }
-      // Text encoders of a kind this model loads, plus files the header check
-      // couldn't place.
-      if (axis.type === 'Text Encoder') {
-        const want = (COMPANIONS[this.companionArch] || {}).te;
-        return this.tes.filter(n => !want || this.fileKinds.tes[n] == null || want.includes(this.fileKinds.tes[n]));
+      // Files of a kind this model loads, plus files the header check couldn't place.
+      if (axis.type === 'Text Encoder' || axis.type === 'VAE') {
+        const [slot, files] = axis.type === 'VAE' ? ['vae', this.vaes] : ['te', this.tes];
+        const want = (COMPANIONS[this.companionArch] || {})[slot], kinds = this.fileKinds[slot + 's'];
+        return files.filter(n => !want || kinds[n] == null || want.includes(kinds[n]));
       }
       return this.samplers;
     },
@@ -710,11 +711,10 @@ document.addEventListener('alpine:init', () => {
       await this.loadSettings();
       this.applyGenDefaults();
       this.fitUncondSkip();
-      // A family without SLG has no SLG axes.
+      // Drop the axes the picked family doesn't have.
       this.$watch('modelType', () => {
-        if (this.slgAvailable) return;
         for (const a of Object.values(this.axes)) {
-          if (a.type.startsWith('SLG ')) { a.type = 'None'; this.clearAxisValues(a); }
+          if (!this.axisTypes.includes(a.type)) { a.type = 'None'; this.clearAxisValues(a); }
         }
       });
       this._initGenToggles();

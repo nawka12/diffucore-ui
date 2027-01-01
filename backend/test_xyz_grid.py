@@ -165,7 +165,7 @@ def test_bad_checkpoint_draws_an_error_cell(monkeypatch):
     """A Checkpoint value that fails to load must not abort the whole sweep."""
     fake = _FakeEngine()
 
-    def reload_model(name, te_name=None):
+    def reload_model(name, **files):
         if name == "bad.safetensors":
             raise FileNotFoundError("Model not found: bad.safetensors")
         return f"Loaded {name}"
@@ -185,7 +185,7 @@ def test_bad_checkpoint_draws_an_error_cell(monkeypatch):
 def test_checkpoint_and_te_axes_load_once_per_cell(monkeypatch):
     fake = _FakeEngine()
     loads = []
-    fake.reload_model = lambda name, te_name=None: loads.append((name, te_name)) or "Loaded"
+    fake.reload_model = lambda name, te_name=None, vae_name=None: loads.append((name, te_name)) or "Loaded"
     monkeypatch.setattr(xyz_grid, "ENGINE", fake)
     xyz_grid.generate_xyz_grid(
         dict(prompt="a cat", negative_prompt="", width=64, height=64, steps=1,
@@ -199,33 +199,113 @@ def test_checkpoint_and_te_axes_load_once_per_cell(monkeypatch):
     assert len(fake.calls) == 4
 
 
-def test_te_axis_restores_the_users_model(monkeypatch):
-    fake = _FakeEngine()
-    fake.reload_model = lambda name, te_name=None: "Loaded"
+_GRID = dict(prompt="a cat", negative_prompt="", width=64, height=64, steps=1,
+             cfg_scale=4.0, sampler="euler", scheduler="flow", seed=1, shift=3.0)
+
+
+class _FileEngine(_FakeEngine):
+    """Logs real loads and samples; a cell's color tells its model, seed and VAE apart."""
+
+    def __init__(self, picks=None):
+        super().__init__()
+        self.files = ("d1", "v1")
+        self.log = []
+        self.picks = picks or {}        # VAE -> the particle a reward sampler finishes on it
+        self.last_sample = None
+
+    def reload_model(self, name, te_name=None, vae_name=None):
+        files = (name or self.files[0], vae_name or self.files[1])
+        if files == self.files:
+            return "Model already loaded"
+        self.files = files
+        self.log.append("load " + "+".join(files))
+        return "Loaded"
+
+    def _image(self, seed):
+        dit, vae = self.files
+        return Image.new("RGB", (64, 64), (int(dit[1:]), seed, 10 * int(vae[1:]) + self.picks.get(vae, 0)))
+
+    def generate_t2i(self, **kw):
+        self.log.append(f"sample {kw['seed']}")
+        self.last_sample = (kw["seed"], self.picks.get(self.files[1], 0))
+        return self._image(kw["seed"]), "info"
+
+    def redecode(self, sample):
+        seed, pick = sample
+        if pick != self.picks.get(self.files[1], 0):
+            return None
+        self.log.append(f"decode {seed}")
+        return self._image(seed), "full"
+
+
+def _colors(monkeypatch, fake, *axes):
+    """Each cell's color by grid position."""
+    monkeypatch.setattr(xyz_grid, "ENGINE", fake)
+    seen = []
+    monkeypatch.setattr(xyz_grid, "_make_grid", lambda rows, x, y: seen.append(
+        [[im.getpixel((0, 0)) for im in row] for row in rows]) or Image.new("RGB", (64, 64)))
+    xyz_grid.generate_xyz_grid(dict(_GRID), *axes)
+    return seen
+
+
+@pytest.mark.parametrize("vae_axis", ["x", "y", "z"])
+def test_a_vae_axis_samples_once_and_decodes_the_rest(monkeypatch, vae_axis):
+    fake = _FileEngine()
+    vae, seed, none = ("VAE", "v1, v2, v3"), ("Seed", "5, 6"), ("None", "")
+    axes = {"x": (vae, seed, none), "y": (seed, vae, none), "z": (seed, none, vae)}[vae_axis]
+    grids = _colors(monkeypatch, fake, *(part for axis in axes for part in axis))
+    assert [e for e in fake.log if "load" not in e] == [
+        "sample 5", "decode 5", "decode 5", "sample 6", "decode 6", "decode 6"]
+    for zi, grid in enumerate(grids):
+        for yi, row in enumerate(grid):
+            for xi, color in enumerate(row):
+                v, s = {"x": (xi, yi), "y": (yi, xi), "z": (zi, xi)}[vae_axis]
+                assert color == (1, 5 + s, 10 * (v + 1))
+
+
+def test_a_vae_that_changes_the_reward_pick_samples_again(monkeypatch):
+    fake = _FileEngine(picks={"v2": 4})
+    grid = _colors(monkeypatch, fake, "VAE", "v1, v2, v3", "None", "", "None", "")[0]
+    assert [e for e in fake.log if "load" not in e] == ["sample 1", "sample 1", "decode 1"]
+    assert grid == [[(1, 1, 10), (1, 1, 24), (1, 1, 30)]]
+
+
+def test_a_checkpoint_loads_once_wherever_its_axis_sits(monkeypatch):
+    fake = _FileEngine()
+    grid = _colors(monkeypatch, fake, "Checkpoint", "d2, d3", "Seed", "5, 6", "None", "")[0]
+    assert fake.log == ["load d2+v1", "sample 5", "sample 6", "load d3+v1", "sample 5", "sample 6"]
+    assert grid == [[(2, 5, 10), (3, 5, 10)], [(2, 6, 10), (3, 6, 10)]]
+
+
+@pytest.mark.parametrize("axis, files", [("Text Encoder", "a.safetensors, b.safetensors"), ("VAE", "v2, v3")])
+def test_a_file_axis_restores_the_users_model(monkeypatch, axis, files):
+    fake = _FileEngine()
     monkeypatch.setattr(server, "ENGINE", fake)
     monkeypatch.setattr(xyz_grid, "ENGINE", fake)
+    log = []
     monkeypatch.setattr(server, "_save_output",
-                        lambda image, kwargs, **kw: server.OUTPUTS_DIR / "fake.png")
-    restored = []
-    monkeypatch.setattr(server, "_do_load", lambda p: restored.append(p.te) or "Loaded")
+                        lambda image, kwargs, **kw: log.append("save") or server.OUTPUTS_DIR / "fake.png")
+    monkeypatch.setattr(server, "_do_load", lambda p: log.append(p.te) or "Loaded")
     monkeypatch.setattr(server, "_push", lambda ev: None)
     monkeypatch.setattr(server, "_state_payload", lambda: {})
     monkeypatch.setattr(server, "LAST_LOAD_FORM", dict(model_type="Anima", dit="d.safetensors",
                                                        vae="v.safetensors", te="t.safetensors"))
     server._run_xyz(server.XYZPayload(
         prompt="a cat", steps=1, width=64, height=64, seed=1, preview=False,
-        x_type="Text Encoder", x_vals="a.safetensors, b.safetensors",
+        x_type=axis, x_vals=files,
     ), on_progress=lambda *a: None)
-    assert restored == ["t.safetensors"]
+    # The cells, then the grid, whose metadata names the restored files.
+    assert log == ["save", "save", "t.safetensors", "save"]
 
 
-def test_te_axis_needs_a_split_file_model(monkeypatch):
+@pytest.mark.parametrize("axis", ["Text Encoder", "VAE"])
+def test_a_companion_axis_needs_a_split_file_model(monkeypatch, axis):
     fake = _FakeEngine()
     fake.loaded_family = "sdxl"
     monkeypatch.setattr(server, "ENGINE", fake)
-    with pytest.raises(RuntimeError, match="Text Encoder"):
+    with pytest.raises(RuntimeError, match=axis):
         server._run_xyz(server.XYZPayload(
-            prompt="a cat", x_type="Text Encoder", x_vals="a.safetensors",
+            prompt="a cat", x_type=axis, x_vals="a.safetensors",
         ), on_progress=lambda *a: None)
 
 

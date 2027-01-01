@@ -195,7 +195,7 @@ def test_load_moss_builds_the_policy_and_labels_the_model(monkeypatch, tmp_path)
     _fake_files(monkeypatch, tmp_path)
     seen = {}
 
-    def fake_load(dit, te, vae, policy):
+    def fake_load(dit, te, vae, policy, keep=None):
         seen.update(dit=dit, te=te, vae=vae, policy=policy)
         return SimpleNamespace(spec=SimpleNamespace(architecture="moss_image"), backbone=None)
 

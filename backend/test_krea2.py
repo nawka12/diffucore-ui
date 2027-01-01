@@ -99,6 +99,9 @@ def test_load_krea2_skips_when_everything_matches():
 def test_load_krea2_reloads_on_variant_override():
     eng = Engine(device="cpu")
     eng._loaded = _krea2()
+    from types import SimpleNamespace
+    eng._loaded.model = SimpleNamespace(**dict.fromkeys(
+        ("spec", "backbone", "text_encoder", "text_encoder_2", "tokenizer", "vae")))
     eng._offload, eng._vae_tile = True, True
     # Same files, other variant: must reach the file check instead of skipping.
     with pytest.raises(FileNotFoundError):

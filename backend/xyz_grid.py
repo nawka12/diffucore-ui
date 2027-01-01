@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 import random
 import re
@@ -15,7 +16,11 @@ from engine import ENGINE
 # ── public constants ──────────────────────────────────────────────
 
 PARAM_TYPES = ["None", "Seed", "Sampler", "Scheduler", "Steps", "CFG Scale", "Prompt S/R",
-               "Checkpoint", "Text Encoder", "SLG Scale", "SLG Blocks"]
+               "Checkpoint", "Text Encoder", "VAE", "SLG Scale", "SLG Blocks"]
+
+# Cells run with the axis that costs most to change outermost, wherever it sits in the
+# grid: a model file is loaded once per value, and a VAE only decodes the same latents.
+_LOOP_DEPTH = {"Checkpoint": 0, "Text Encoder": 1, "Prompt S/R": 2, "VAE": 4}   # others 3
 
 # Cap on |x|·|y|·|z|: "50,50,50" would be 125k generations.
 MAX_XYZ_CELLS = 1000
@@ -325,100 +330,110 @@ def generate_xyz_grid(
         if not seed_is_axis and base_kwargs.get("seed", -1) == -1:
             base_kwargs["seed"] = random.randint(0, 2**32 - 1)
 
+        axes = ((z_type, z_vals), (y_type, y_vals), (x_type, x_vals))
+        loops = sorted(range(3), key=lambda a: _LOOP_DEPTH.get(axes[a][0], 3))
+        cells: dict[tuple[int, int, int], Image.Image] = {}
+        last_at, samples = None, []     # the latents of the cell a VAE axis is at
+
+        for picks in itertools.product(*(range(len(axes[a][1])) for a in loops)):
+            zi, yi, xi = (picks[loops.index(a)] for a in range(3))
+            z_val, y_val, x_val = z_vals[zi], y_vals[yi], x_vals[xi]
+            at = tuple(i for i, (t, _) in zip((zi, yi, xi), axes) if t != "VAE")
+            kwargs = dict(base_kwargs)
+            cell_prompt, cell_neg = raw_prompt, raw_neg
+            ckpt = te = vae = None
+            load_error: Exception | None = None
+            for a_type, a_val, a_search in (
+                (x_type, x_val, x_search),
+                (y_type, y_val, y_search),
+                (z_type, z_val, z_search),
+            ):
+                if a_type == "None":
+                    continue
+                if a_type == "Prompt S/R":
+                    cell_prompt = cell_prompt.replace(a_search, str(a_val))
+                    cell_neg = cell_neg.replace(a_search, str(a_val))
+                elif a_type == "Checkpoint":
+                    ckpt = str(a_val)
+                elif a_type == "Text Encoder":
+                    te = str(a_val)
+                elif a_type == "VAE":
+                    vae = str(a_val)
+                else:
+                    kwargs[_PARAM_MAP[a_type]] = a_val
+
+            # One load per cell even when several axes swap files.
+            # reload_model no-ops when nothing changed; a real reload
+            # drops the fused LoRAs, so re-fuse. A failed load becomes
+            # this cell's error, not the grid's.
+            if (ckpt, te, vae) != (None, None, None):
+                try:
+                    msg = ENGINE.reload_model(ckpt, te_name=te, vae_name=vae)
+                except Exception as e:
+                    load_error, msg = e, ""
+                if not msg.startswith("Model already loaded"):
+                    last_loras = None
+
+            if cell_knobs is not None:
+                kwargs = cell_knobs(kwargs)
+
+            # Re-fuse only when the cell's LoRA set changed.
+            cp, cp_loras = ENGINE.parse_lora_prompt(cell_prompt)
+            cn, cn_loras = ENGINE.parse_lora_prompt(cell_neg)
+            kwargs["prompt"], kwargs["negative_prompt"] = cp, cn
+            cell_loras = cp_loras + cn_loras
+            if cell_loras != last_loras:
+                ENGINE.apply_temp_loras(cell_loras)
+                last_loras = cell_loras
+
+            cur_steps = int(kwargs.get("steps", base_steps))
+            if progress_callback is not None:
+                progress_callback(steps_done, total_steps, done + 1, total_cells)
+                kwargs["progress_callback"] = (
+                    lambda step, _t, base=steps_done, cell=done:
+                        progress_callback(base + step, total_steps,
+                                          cell + 1, total_cells)
+                )
+            if preview_callback is not None:
+                kwargs["preview_callback"] = preview_callback
+
+            try:
+                if load_error is not None:
+                    raise load_error
+                if at != last_at:
+                    last_at, samples = at, []
+                img = next((redone[0] for sample in samples if (redone := ENGINE.redecode(sample))), None)
+                if img is None:
+                    img, _ = ENGINE.generate_t2i(**kwargs)
+                    if vae is not None and ENGINE.last_sample is not None:
+                        samples.append(ENGINE.last_sample)
+                rsi_note = getattr(ENGINE, "last_rsi", "")
+                if rsi_note:
+                    kwargs["rsi"] = rsi_note   # the cell's PNG metadata, as in Generate
+                    cell = " / ".join(_label(v) for t, v in (
+                        (x_type, x_val), (y_type, y_val), (z_type, z_val)) if t != "None")
+                    rsi_parts.append(f"{cell} {rsi_note}".strip())
+                if save_callback is not None:
+                    save_callback(img, kwargs)
+            except Exception as e:
+                w = kwargs.get("width", 512)
+                h = kwargs.get("height", 512)
+                img = Image.new("RGB", (w, h), (50, 20, 20))
+                ed = ImageDraw.Draw(img)
+                ef = _get_font(max(18, min(w, h) // 22))
+                ed.text(
+                    (w // 2, h // 2), f"Error\n{e}",
+                    fill=(255, 100, 100), font=ef, anchor="mm",
+                )
+
+            cells[zi, yi, xi] = img
+            steps_done += cur_steps
+            done += 1
+
         grid_images: list[Image.Image] = []
 
         for zi, z_val in enumerate(z_vals):
-            rows: list[list[Image.Image]] = []
-
-            for yi, y_val in enumerate(y_vals):
-                cols: list[Image.Image] = []
-
-                for xi, x_val in enumerate(x_vals):
-                    kwargs = dict(base_kwargs)
-                    cell_prompt, cell_neg = raw_prompt, raw_neg
-                    ckpt = te = None
-                    load_error: Exception | None = None
-                    for a_type, a_val, a_search in (
-                        (x_type, x_val, x_search),
-                        (y_type, y_val, y_search),
-                        (z_type, z_val, z_search),
-                    ):
-                        if a_type == "None":
-                            continue
-                        if a_type == "Prompt S/R":
-                            cell_prompt = cell_prompt.replace(a_search, str(a_val))
-                            cell_neg = cell_neg.replace(a_search, str(a_val))
-                        elif a_type == "Checkpoint":
-                            ckpt = str(a_val)
-                        elif a_type == "Text Encoder":
-                            te = str(a_val)
-                        else:
-                            kwargs[_PARAM_MAP[a_type]] = a_val
-
-                    # One load per cell even when both axes swap files.
-                    # reload_model no-ops when nothing changed; a real reload
-                    # drops the fused LoRAs, so re-fuse. A failed load becomes
-                    # this cell's error, not the grid's.
-                    if ckpt is not None or te is not None:
-                        try:
-                            msg = ENGINE.reload_model(ckpt, te_name=te)
-                        except Exception as e:
-                            load_error, msg = e, ""
-                        if not msg.startswith("Model already loaded"):
-                            last_loras = None
-
-                    if cell_knobs is not None:
-                        kwargs = cell_knobs(kwargs)
-
-                    # Re-fuse only when the cell's LoRA set changed.
-                    cp, cp_loras = ENGINE.parse_lora_prompt(cell_prompt)
-                    cn, cn_loras = ENGINE.parse_lora_prompt(cell_neg)
-                    kwargs["prompt"], kwargs["negative_prompt"] = cp, cn
-                    cell_loras = cp_loras + cn_loras
-                    if cell_loras != last_loras:
-                        ENGINE.apply_temp_loras(cell_loras)
-                        last_loras = cell_loras
-
-                    cur_steps = int(kwargs.get("steps", base_steps))
-                    if progress_callback is not None:
-                        progress_callback(steps_done, total_steps, done + 1, total_cells)
-                        kwargs["progress_callback"] = (
-                            lambda step, _t, base=steps_done, cell=done:
-                                progress_callback(base + step, total_steps,
-                                                  cell + 1, total_cells)
-                        )
-                    if preview_callback is not None:
-                        kwargs["preview_callback"] = preview_callback
-
-                    try:
-                        if load_error is not None:
-                            raise load_error
-                        img, _ = ENGINE.generate_t2i(**kwargs)
-                        rsi_note = getattr(ENGINE, "last_rsi", "")
-                        if rsi_note:
-                            kwargs["rsi"] = rsi_note   # the cell's PNG metadata, as in Generate
-                            cell = " / ".join(_label(v) for t, v in (
-                                (x_type, x_val), (y_type, y_val), (z_type, z_val)) if t != "None")
-                            rsi_parts.append(f"{cell} {rsi_note}".strip())
-                        if save_callback is not None:
-                            save_callback(img, kwargs)
-                    except Exception as e:
-                        w = kwargs.get("width", 512)
-                        h = kwargs.get("height", 512)
-                        img = Image.new("RGB", (w, h), (50, 20, 20))
-                        ed = ImageDraw.Draw(img)
-                        ef = _get_font(max(18, min(w, h) // 22))
-                        ed.text(
-                            (w // 2, h // 2), f"Error\n{e}",
-                            fill=(255, 100, 100), font=ef, anchor="mm",
-                        )
-
-                    cols.append(img)
-                    steps_done += cur_steps
-                    done += 1
-
-                rows.append(cols)
-
+            rows = [[cells.pop((zi, yi, xi)) for xi in range(len(x_vals))] for yi in range(len(y_vals))]
             x_labels = [_label(v) for v in x_vals]
             y_labels = [
                 f"{y_type}: {_label(v)}" if y_type != "None" else ""

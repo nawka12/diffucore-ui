@@ -56,7 +56,7 @@ family from the file, so there is no mode to switch.
 - **Tiled upscaler**: 2× or 4× through overlapping low-denoise img2img tiles,
   with an optional ESRGAN base, so big outputs fit in modest VRAM.
 - **X/Y/Z sweeps**: a comparison grid across sampler, scheduler, steps, CFG,
-  seed, text encoder or SLG scale and blocks.
+  seed, text encoder, VAE or SLG scale and blocks.
 - **Prompt X-ray** (Anima): see which part of a finished image each tag drew, and
   which tags did little.
 - **Prompt enhance** (Krea 2, Anima): a language model expands a short prompt into
@@ -73,6 +73,8 @@ family from the file, so there is no mode to switch.
   steps that barely change the image.
 - DeepCache (SD/SDXL) reuses deep UNet features between steps, in the main
   generation and in the detailer and upscaler passes.
+- Generating again redoes only what changed: a new VAE just decodes again, a
+  detailer tweak keeps the upscaled image, and a new text encoder loads alone.
 - Offload mode is picked from your VRAM at startup. The `stream` mode moves the
   model on and off the GPU block by block, aiming to fit SDXL or Anima on a
   ~4 GB card, and VAE decode tiles itself when a full decode won't fit.
