@@ -8,6 +8,7 @@ falls back to the prompt rating.
 from __future__ import annotations
 
 import csv
+import json
 import threading
 from pathlib import Path
 from typing import List, Optional
@@ -15,6 +16,8 @@ from typing import List, Optional
 import numpy as np
 import torch
 from PIL import Image
+from safetensors.torch import load as safetensors_load
+from torch.overrides import TorchFunctionMode
 
 REPO_ID = "SmilingWolf/wd-eva02-large-tagger-v3"
 IMG_SIZE = 448
@@ -124,6 +127,25 @@ def _preprocess(img: Image.Image) -> torch.Tensor:
     return (x - 0.5) / 0.5
 
 
+def _hub_file(name: str) -> str:
+    """A file of the tagger repo, asking the Hub only when it isn't downloaded yet."""
+    from huggingface_hub import hf_hub_download, try_to_load_from_cache
+    cached = try_to_load_from_cache(REPO_ID, name)
+    return cached if isinstance(cached, str) else hf_hub_download(REPO_ID, name)
+
+
+class _SkipRandomInit(TorchFunctionMode):
+    """Leave new weights uninitialized: a strict load replaces them all, and drawing
+    300M random numbers first takes longer than reading the file."""
+
+    def __torch_function__(self, func, types, args=(), kwargs=None):
+        kwargs = kwargs or {}
+        if (getattr(func, "__module__", None) == "torch.nn.init"
+                or func in (torch.Tensor.uniform_, torch.Tensor.normal_, torch.Tensor.erfinv_)):
+            return args[0] if args else kwargs["tensor"]
+        return func(*args, **kwargs)
+
+
 class Tagger:
     """Lazily loaded process-global tagger, run on the single job worker."""
 
@@ -148,10 +170,16 @@ class Tagger:
             if self._model is not None:
                 return self._model
             import timm  # the caller checks timm_available()
-            model = timm.create_model(f"hf_hub:{REPO_ID}", pretrained=True)
+            config = json.loads(Path(_hub_file("config.json")).read_text())
+            with _SkipRandomInit():
+                model = timm.create_model(config["architecture"], num_classes=config["num_classes"],
+                                          global_pool=config["global_pool"], **config.get("model_args", {}))
+            # Read whole: from a cold disk, uploading out of an mmap can crawl at 4 KB a read.
+            weights = safetensors_load(Path(_hub_file("model.safetensors")).read_bytes())
+            model.load_state_dict(weights, strict=True, assign=True)
             model.eval()
             if self._device == "cuda":
-                model = model.half().to(self._device)
+                model = model.to(self._device, torch.float16)
             self._model = model
             return model
 
@@ -176,9 +204,7 @@ class Tagger:
         ``rows[1:]`` from 0. Off by one puts ``1girl`` (≈0.99 on any anime
         image) in the explicit slot and blurs the whole gallery."""
         if self._rating_idx is None:
-            from huggingface_hub import hf_hub_download
-            csv_path = hf_hub_download(REPO_ID, "selected_tags.csv")
-            with open(csv_path, newline="") as fh:
+            with open(_hub_file("selected_tags.csv"), newline="") as fh:
                 rows = list(csv.reader(fh))
             self._rows = rows
             self._rating_idx = [

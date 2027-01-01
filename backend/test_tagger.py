@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import torch
 
 import tagger
 
@@ -192,13 +193,12 @@ def test_corroborating_tag_sets_only_contain_known_tags():
             "3,lingerie,0,1\n4,cleavage,0,1\n"
         )
         t = tagger_mod.Tagger()
-        import huggingface_hub
-        orig = huggingface_hub.hf_hub_download
-        huggingface_hub.hf_hub_download = lambda *a, **k: str(csv_path)
+        orig = tagger_mod._hub_file
+        tagger_mod._hub_file = lambda name: str(csv_path)
         try:
             t._rating_spec()
         finally:
-            huggingface_hub.hf_hub_download = orig
+            tagger_mod._hub_file = orig
         assert t._rating_idx == [0, 1, 2, 3]
         # nipples (4) hard, lingerie (6) strong, cleavage (7) weak; the typo
         # "lingerine" (5) is in none.
@@ -206,3 +206,23 @@ def test_corroborating_tag_sets_only_contain_known_tags():
         assert 6 in t._strong_idx
         assert 7 in t._soft_idx
         assert 5 not in t._hard_idx and 5 not in t._strong_idx and 5 not in t._soft_idx
+
+
+def test_hub_files_come_from_the_cache_without_asking_the_hub(monkeypatch, tmp_path):
+    import huggingface_hub
+    asked = []
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", lambda repo, name: asked.append(name) or "downloaded")
+    monkeypatch.setattr(huggingface_hub, "try_to_load_from_cache",
+                        lambda repo, name: str(tmp_path / name) if name == "have.json" else None)
+    assert tagger._hub_file("have.json") == str(tmp_path / "have.json") and not asked
+    assert tagger._hub_file("missing.json") == "downloaded" and asked == ["missing.json"]
+
+
+def test_skipping_the_random_init_keeps_computed_buffers():
+    with tagger._SkipRandomInit():
+        m = torch.nn.Linear(4, 4)
+        m.register_buffer("grid", torch.arange(4.0) * 2)
+        before = m.weight.clone()
+        torch.nn.init.uniform_(m.weight), torch.nn.init.kaiming_uniform_(m.weight), m.weight.data.normal_()
+    assert torch.equal(m.weight.nan_to_num(), before.nan_to_num())
+    assert m.grid.tolist() == [0, 2, 4, 6]

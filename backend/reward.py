@@ -10,6 +10,7 @@ resident); only the tag table and a GPU preprocess live here.
 from __future__ import annotations
 
 import re
+import threading
 from typing import Callable, Dict, List, Optional
 
 import torch
@@ -87,7 +88,8 @@ def reward_fn_for(prompt: str, negative: str = "") -> Optional[Callable[[torch.T
     """Reward function for ``prompt`` (``images[B, 3, H, W]`` in [-1, 1] to ``Tensor[B]``,
     higher is better), with the matched tags on ``.tags`` and the penalized ``negative``
     tags on ``.avoid``; ``None`` when the prompt has too few usable tags or ``timm`` is
-    missing. The tagger loads only once there are enough."""
+    missing. The tagger loads only once there are enough, in the background: the sampler
+    first scores after its opening steps."""
     if not tagger_mod.timm_available():
         return None
     vocab = _vocab()
@@ -99,13 +101,12 @@ def reward_fn_for(prompt: str, negative: str = "") -> Optional[Callable[[torch.T
     if not has_enough_tags(tags):
         return None
     avoid = [t for t in prompt_tags(negative, vocab) if t not in tags]
-    model = tagger_mod.TAGGER.load()
-    device = next(model.parameters()).device
-    idx = torch.tensor([vocab[t] for t in tags], device=device)
-    neg_idx = torch.tensor([vocab[t] for t in avoid], device=device)
+    idx = [vocab[t] for t in tags]
+    neg_idx = [vocab[t] for t in avoid]
+    threading.Thread(target=tagger_mod.TAGGER.load, daemon=True).start()
 
     def reward(images: torch.Tensor) -> torch.Tensor:
-        p = tag_probs(model, images)
+        p = tag_probs(tagger_mod.TAGGER.load(), images)     # waits for the load above
         r = p[:, idx].clamp(min=PROB_FLOOR, max=1.0).log().mean(dim=1)
         if avoid:
             r = r + (1.0 - p[:, neg_idx]).clamp(min=PROB_FLOOR, max=1.0).log().sum(dim=1)
