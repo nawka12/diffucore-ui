@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 import metadata as md
 
 
@@ -475,6 +477,25 @@ def test_run_settings_of_a_standalone_pass():
     assert got["Upscaler"]["value"] == "2×" and got["Upscaler denoise"] == {
         "label": "Upscaler denoise", "value": "0.3", "sub": True}
     assert "Size" not in got and "CFG window" not in got
+
+
+class _FluxEngine(_StubEngine):
+    loaded_companions = {"VAE": "ae.safetensors", "Text encoder": "t5, fp8.safetensors", "CLIP-L": "clip_l.safetensors"}
+
+
+@pytest.mark.parametrize("fmt", [md.format_metadata, md.format_swarmui_metadata])
+def test_vae_and_text_encoder_names_are_recorded(fmt):
+    back = md.parse_metadata(fmt(_BASE_GEN, _FluxEngine()))
+    assert (back["vae"], back["text_encoder"], back["clip-l"]) == tuple(_FluxEngine.loaded_companions.values())
+    assert back["model"] == "anima-test" and str(back["steps"]) == "32"
+    # A change only against another image that recorded them.
+    got = [s for s in md.run_settings(back) if s["label"] in _FluxEngine.loaded_companions]
+    assert got == [{"label": "VAE", "value": "ae", "sub": True},
+                   {"label": "Text encoder", "value": "t5, fp8", "sub": True},
+                   {"label": "CLIP-L", "value": "clip_l", "sub": True}]
+    plain = md.parse_metadata(fmt(_BASE_GEN, _StubEngine()))
+    assert not {"vae", "text_encoder", "clip-l"} & set(plain)
+    assert not {"VAE", "Text encoder", "CLIP-L"} & {s["label"] for s in md.run_settings(plain)}
 
 
 def test_run_settings_empty_and_foreign():

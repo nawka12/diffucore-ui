@@ -159,6 +159,10 @@ def _upscale_fields(upscale: dict) -> list[str]:
     return fields
 
 
+def _companion_fields(engine) -> list[str]:
+    return [f"{label}: {_quote(name)}" for label, name in getattr(engine, "loaded_companions", {}).items()]
+
+
 def _skip_layers_text(layers) -> str:
     """MOSS-Image's uncond skip blocks as written to the parameters line:
     "22" or "22, 30", "none" for an empty list."""
@@ -223,6 +227,7 @@ def format_metadata(gen_kwargs: dict, engine, detailer: dict | None = None,
     if variant:
         label = "Z Image" if getattr(engine, "loaded_family", None) == "z_image" else "Krea2"
         fields.append(f"{label} variant: {variant}")
+    fields.extend(_companion_fields(engine))
     if "uncond_skip_layers" in gen_kwargs:
         fields.append(f"Uncond skip layers: {_quote(_skip_layers_text(gen_kwargs['uncond_skip_layers']))}")
     if "slg_layers" in gen_kwargs:
@@ -350,6 +355,7 @@ def format_swarmui_metadata(gen_kwargs: dict, engine, detailer: dict | None = No
     if variant:
         key = "z_image_variant" if getattr(engine, "loaded_family", None) == "z_image" else "krea2_variant"
         extra[key] = variant
+    extra.update(_extra_pairs_to_dict(_companion_fields(engine)))
     if "uncond_skip_layers" in gen_kwargs:
         extra["uncond_skip_layers"] = _skip_layers_text(gen_kwargs["uncond_skip_layers"])
     if "slg_layers" in gen_kwargs:
@@ -755,6 +761,9 @@ def run_settings(meta: dict) -> list[dict]:
 
     if meta.get("model"):
         add("Model", model_hash.clean_model_name(str(meta["model"]), strip_ext=True))
+    for label, key in (("VAE", "vae"), ("Text encoder", "text_encoder"), ("CLIP-L", "clip-l")):
+        # Images from before these were recorded have none, which is not a change.
+        add(label, model_hash.clean_model_name(str(meta.get(key, "")), strip_ext=True), sub=True)
     for label, key in (("Sampler", "sampler"), ("Scheduler", "scheduler"), ("Steps", "steps"),
                        ("CFG scale", "cfg_scale"), ("Shift", "shift"), ("Size", "size"),
                        ("Denoising strength", "denoising_strength"),

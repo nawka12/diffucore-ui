@@ -474,6 +474,14 @@ class Engine:
         return self._loaded.variant if self._loaded else None
 
     @property
+    def loaded_companions(self) -> dict:
+        """File names of the VAE and text encoders, by UI label; none for a
+        checkpoint that carries its own."""
+        lm = self._loaded
+        names = {"VAE": lm.vae_name, "Text encoder": lm.te_name, "CLIP-L": lm.clip_name} if lm else {}
+        return {label: name for label, name in names.items() if name}
+
+    @property
     def applied_loras(self) -> List[str]:
         return list(self._loaded.applied_loras) if self._loaded else []
 

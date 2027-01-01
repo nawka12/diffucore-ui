@@ -268,3 +268,12 @@ def test_reload_model_te_rejects_builtin_encoders():
                                    model=object(), native_res=1024))
     with pytest.raises(ValueError, match="Text Encoder"):
         eng.reload_model(te_name="t.safetensors")
+
+
+def test_loaded_companions_name_the_files_in_use():
+    assert _engine_with(_anima(vae="v", te="t")).loaded_companions == {"VAE": "v", "Text encoder": "t"}
+    flux = LoadedModel(name="FLUX(d)", family="flux1", model=object(), native_res=1024,
+                       vae_name="v", te_name="t", clip_name="c")
+    assert _engine_with(flux).loaded_companions == {"VAE": "v", "Text encoder": "t", "CLIP-L": "c"}
+    sdxl = LoadedModel(name="x.safetensors", family="sdxl", model=object(), native_res=1024)
+    assert _engine_with(sdxl).loaded_companions == {} == _engine_with(None).loaded_companions

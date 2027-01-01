@@ -178,7 +178,8 @@ network/share flags, architecture, and status.
 - **35+ samplers, multiple schedulers**: Euler, Heun, DPM++ family, ER-SDE,
   SECANT, UniPC, cogent; Karras, exponential, sgm_uniform, flow, and more.
 - **Gallery with metadata round-trip**: every generated image saves its full
-  generation parameters as PNG metadata. Browse past outputs grouped by date
+  generation parameters as PNG metadata, with the names of the model, VAE and text
+  encoder files. Browse past outputs grouped by date
   (phone-gallery style) in a swipeable fullscreen carousel and load any
   generation's settings back into the Generate view.
 - **Metadata reader**: drop in any PNG to inspect its AUTO1111 / Forge or
